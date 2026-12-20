@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -55,6 +56,9 @@ var client = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	Timeout:       15 * time.Minute,
 }
+
+// ErrUnknownModel identifies a rejected model without exposing gateway text.
+var ErrUnknownModel = errors.New("unknown model")
 
 var errInvalid = errors.New("provider: malformed response")
 var errInterrupted = errors.New("provider: incomplete response")
@@ -134,6 +138,22 @@ func Generate(ctx context.Context, cfg Config, req Request, delta func(string)) 
 	return result, nil
 }
 
+// Error bodies may echo prompts or credentials. Only use them to recognize
+// a model lookup failure, never as display text.
+func unknownModel(body io.Reader) bool {
+	data, err := io.ReadAll(io.LimitReader(body, 8192))
+	if err != nil {
+		return false
+	}
+	text := strings.ToLower(string(data))
+	for _, marker := range []string{"unknown model", "unknown_model", "model_not_found", "model not found", "unknown provider for model"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 func endpoint(base, path string) (string, error) {
 	u, err := url.Parse(base)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
@@ -174,7 +194,11 @@ func post(ctx context.Context, endpoint, key string, body []byte, report func(st
 		if code == http.StatusOK {
 			return resp, nil
 		}
+		rejected := (code == http.StatusBadRequest || code == http.StatusNotFound) && unknownModel(resp.Body)
 		resp.Body.Close()
+		if rejected {
+			return nil, fmt.Errorf("provider: HTTP %d %s: %w", code, http.StatusText(code), ErrUnknownModel)
+		}
 		switch code {
 		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 			if attempt == retries {

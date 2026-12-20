@@ -184,3 +184,28 @@ func TestGatewayRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestUnknownModelError(t *testing.T) {
+	for _, tc := range []struct {
+		code int
+		body string
+		want bool
+	}{
+		{400, `{"error":{"message":"Unknown model: example","type":"invalid_request_error"}}`, true},
+		{404, `{"error":{"code":"model_not_found"}}`, true},
+		{400, `{"error":{"message":"unsupported reasoning effort"}}`, false},
+		{400, strings.Repeat("x", 8192) + "unknown model", false},
+		{401, "unknown model", false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tc.code)
+			io.WriteString(w, "private "+tc.body)
+		}))
+		_, err := Generate(t.Context(), Config{Type: "openai-responses", BaseURL: srv.URL}, Request{}, nil)
+		srv.Close()
+		if err == nil || errors.Is(err, ErrUnknownModel) != tc.want || strings.Contains(err.Error(), "private") ||
+			!strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", tc.code)) {
+			t.Errorf("status %d, want unknown model %t, got %v", tc.code, tc.want, err)
+		}
+	}
+}

@@ -275,6 +275,14 @@ func (m *model) receive(msg batch) tea.Cmd {
 		m.retryable = false
 	} else if msg.err != nil {
 		body := msg.err.Error()
+		if errors.Is(msg.err, provider.ErrUnknownModel) {
+			body += " " + m.cfg.Model
+			if name := m.suggestedModel(); name != "" {
+				body += "\nSuggested command: /model " + name
+			} else {
+				body += "\nChoose a model with /model"
+			}
+		}
 		if m.retryable {
 			body += "\n/retry to try this step again"
 		}

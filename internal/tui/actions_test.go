@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/lakkiy/oi/internal/agent"
 	"github.com/lakkiy/oi/internal/config"
+	"github.com/lakkiy/oi/internal/provider"
 	"github.com/lakkiy/oi/internal/session"
 	"github.com/lakkiy/oi/internal/skill"
 )
@@ -203,5 +204,51 @@ func TestMarkdownTableAndWheel(t *testing.T) {
 	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
 	if !m.log.AtBottom() {
 		t.Fatal("did not scroll back")
+	}
+}
+
+func TestUnknownModelRecovery(t *testing.T) {
+	const bad = "mygrok/grok4.7-build-fast:high"
+	const good = "mygrok/grok-4.7-build-fast:high"
+	attempts := 0
+	m := newModel(t.Context(), Config{
+		Model: bad, Models: []string{"elsewhere/grok-4.7-build-fast", bad},
+		Send: func(_ context.Context, text string, emit func(agent.Event)) error {
+			attempts++
+			if text != "介绍一下这个项目" {
+				t.Errorf("unexpected prompt %q", text)
+			}
+			if attempts == 1 {
+				emit(agent.Event{Kind: "interrupted", Checkpoint: -1})
+				return provider.ErrUnknownModel
+			}
+			emit(agent.Event{Kind: "delta", Text: "Done"})
+			return nil
+		},
+	})
+	if got := m.suggestedModel(); got != "" {
+		t.Fatal("cross-provider suggestion", got)
+	}
+	m.catalog = []string{"mygrok/grok-4.7-build-fast"}
+	m.cfg.Models = append(m.cfg.Models, m.catalog...)
+	send := func(text string) {
+		m.input.SetValue(text)
+		for cmd := m.submit(); cmd != nil; {
+			_, cmd = m.Update(cmd())
+		}
+	}
+	send("介绍一下这个项目")
+	view := ansi.Strip(m.log.GetContent())
+	if m.cfg.Model != bad || !strings.Contains(view, "/model "+good) || !strings.Contains(view, "/retry") {
+		t.Fatal(view)
+	}
+	m.catalog = append(m.catalog, "mygrok/grok-4.7-buildfast")
+	if got := m.suggestedModel(); got != "" {
+		t.Fatal("ambiguous suggestion", got)
+	}
+	send("/model " + good)
+	send("/retry")
+	if attempts != 2 || m.cfg.Model != good || !strings.Contains(m.log.GetContent(), "Done") {
+		t.Fatal(m.cfg.Model, attempts)
 	}
 }

@@ -195,3 +195,32 @@ func (m *model) switchModel(command, arg string) error {
 	m.note("Model", next.Provider+"/"+modelLabel(name))
 	return nil
 }
+
+// Suggest only a unique spelling from the same connection. A similar name
+// on another provider could send the conversation to a different endpoint.
+func (m *model) suggestedModel() string {
+	current, err := provider.ParseModel(m.cfg.Model)
+	if err != nil {
+		return ""
+	}
+	key := func(name string) string { return strings.ToLower(strings.ReplaceAll(name, "-", "")) }
+	want := key(current.Model)
+	var match string
+	for _, models := range [][]string{m.catalog, m.cfg.Models} {
+		for _, name := range models {
+			spec, err := provider.ParseModel(name)
+			if err != nil || spec.Provider != current.Provider || spec.Model == current.Model || key(spec.Model) != want {
+				continue
+			}
+			if match != "" && match != spec.Model {
+				return ""
+			}
+			match = spec.Model
+		}
+	}
+	if match == "" {
+		return ""
+	}
+	current.Model = match
+	return current.String()
+}

@@ -89,3 +89,9 @@ wait. oi only repeats the HTTP request. It never replays a command for a
 retry and never automatically retries after a stream has begun. If the
 gateway continues to report an error, check its upstream model availability
 and configuration. Gateway error bodies are kept out of the display.
+
+When a gateway reports an unknown model with HTTP 400 or 404, oi can
+recognize the error without displaying the response body. The TUI suggests
+a `/model` command if exactly one model on the same connection differs
+only in hyphens or letter case. The suggestion keeps the selected effort.
+Review the name, switch models and use `/retry` to resume the failed step.
