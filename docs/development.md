@@ -25,12 +25,6 @@ coverage and `make size` for the stripped executable size. Run
 `make build-all` to cross-compile the supported macOS, Linux and Windows
 targets into dist. Cross-compilation alone does not test runtime behavior.
 
-Use the [Emacs commit format](https://github.com/emacs-mirror/emacs/blob/master/CONTRIBUTE).
-Keep subjects near 50 characters. For example,
-
-```text
-Resume a conversation by ID prefix
-
-* internal/session/store.go (Get): Reject ambiguous prefixes.
-* docs/cli.md: Explain how to resume a session.
-```
+Follow the [commit-message skill](../.agents/skills/commit-message/SKILL.md)
+for the [GNU Emacs commit format](https://github.com/emacs-mirror/emacs/blob/master/CONTRIBUTE).
+Use `/commit-message` in this project to draft a message for review.

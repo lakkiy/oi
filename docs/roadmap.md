@@ -5,7 +5,7 @@ against the same Go agent and SQLite sessions.
 
 Possible next steps, in order of use:
 
-1. Additional native provider support, MCP and reusable skills.
+1. Additional native provider support and MCP.
 2. An optional remote transport with authentication, replay and explicit
    server selection when creating a conversation.
 3. A MyGo desktop application with the same in-process local path, plus
