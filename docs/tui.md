@@ -5,6 +5,10 @@ Run `oi` to open a fresh conversation, `oi --here` for the current tab's
 in this workspace. The terminal UI runs the agent in the same process.
 Exiting the UI closes the agent.
 
+The TUI waits until you try to send a prompt to show missing model or
+credential details. It keeps the unsent draft. Successful `/model` and
+`/thinking` changes update the status bar without adding a chat message.
+
 One rule separates the conversation from the draft. The editor leaves
 the input empty after the prompt and positions the terminal cursor at the
 insertion point so input methods can anchor their candidate window there.
@@ -23,7 +27,7 @@ before working in an unfamiliar project.
 A blank row separates the draft from the one-line status bar. For example,
 
 ```text
-↑29k ↓13k 200 tok/s CH99% 4.0%/1M   oi (master)             (proxy) model • high
+↑29k ↓13k 200tok/s CH99% 4.0%/1M   oi (master)             (proxy) model • high
 ```
 
 - `↑` and `↓` show total input and output tokens for the session.

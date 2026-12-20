@@ -15,8 +15,8 @@ import (
 func TestSetupAndLocalCommands(t *testing.T) {
 	model := newModel(t.Context(), Config{Model: "openai/some-model", Workspace: "~/code", Hint: "Configure a provider first"})
 	model.Init()
-	if text := model.View().Content; !strings.Contains(text, "Configure a provider first") {
-		t.Fatalf("missing hint\n%s", text)
+	if text := model.View().Content; strings.Contains(text, model.cfg.Hint) || len(model.entries) != 0 {
+		t.Fatalf("unexpected startup hint\n%s", text)
 	}
 	for _, command := range []string{"/help", "/usage"} {
 		model.input.SetValue(command)
@@ -30,8 +30,8 @@ func TestSetupAndLocalCommands(t *testing.T) {
 	}
 	model.input.SetValue("draft")
 	model.submit()
-	if model.input.Value() != "draft" {
-		t.Fatal("unconfigured provider discarded the draft")
+	if model.input.Value() != "draft" || !strings.Contains(model.log.GetContent(), model.cfg.Hint) {
+		t.Fatal("expected the unsent draft and a setup hint")
 	}
 }
 

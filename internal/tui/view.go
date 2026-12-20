@@ -298,9 +298,9 @@ func modelLabel(name string) string {
 
 func speedLabel(rate float64) string {
 	if rate < 1 {
-		return "<1 tok/s"
+		return "<1tok/s"
 	}
-	return fmt.Sprintf("%.0f tok/s", rate)
+	return fmt.Sprintf("%.0ftok/s", rate)
 }
 
 func (m *model) footer() string {

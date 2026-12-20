@@ -105,9 +105,6 @@ func newModel(ctx context.Context, cfg Config) *model {
 	m.input.SetStyles(styles)
 	m.restore(cfg.History)
 	m.cfg.History = nil
-	if cfg.Hint != "" {
-		m.note("Setup", cfg.Hint)
-	}
 	m.resize(80, 24)
 	return m
 }

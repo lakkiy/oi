@@ -18,6 +18,21 @@ import (
 
 var enter = tea.KeyPressMsg{Code: tea.KeyEnter}
 
+func TestQuietModelChanges(t *testing.T) {
+	m := newModel(t.Context(), Config{Model: "p/a:low", Hint: "Missing test credential"})
+	m.Init()
+	for _, command := range []string{"/model p/b:low", "/thinking high"} {
+		m.input.SetValue(command)
+		m.Update(enter)
+		if m.cfg.Hint != "" || len(m.entries) != 0 {
+			t.Fatal("setting changed the conversation", command, m.log.GetContent())
+		}
+	}
+	if !strings.Contains(ansi.Strip(m.footer()), "(p) b • high") {
+		t.Fatal(m.footer())
+	}
+}
+
 func TestModelAndEffortMenus(t *testing.T) {
 	var changed string
 	m := newModel(t.Context(), Config{Model: "p/a:high", Models: []string{"p/a", "p/team/b:8b"}, ChangeModel: func(s string) error { changed = s; return nil }})

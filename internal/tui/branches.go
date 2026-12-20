@@ -69,7 +69,6 @@ func (m *model) moveTo(p session.Point, fork bool) {
 	if m.cfg.Settings != nil {
 		if _, _, err := m.cfg.Settings.Resolve(s.Model); err != nil {
 			m.cfg.Hint = err.Error()
-			m.note("Setup", m.cfg.Hint)
 		}
 	}
 	if fork {

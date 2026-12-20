@@ -428,6 +428,9 @@ func TestUnlabelledReply(t *testing.T) {
 }
 
 func TestTokenSpeed(t *testing.T) {
+	if speedLabel(0.4) != "<1tok/s" || speedLabel(157) != "157tok/s" {
+		t.Fatal("expected compact speed labels")
+	}
 	m := newModel(t.Context(), Config{Workspace: "/test/oi", Model: "mygrok/grok-4.7-build-fast:high",
 		Window: func(string) int { return 500000 }})
 	m.Update(branchMsg("master"))
@@ -436,9 +439,9 @@ func TestTokenSpeed(t *testing.T) {
 	for _, width := range []int{100, 80, 60, 32} {
 		m.resize(width, 18)
 		bar := ansi.Strip(m.footer())
-		if ansi.StringWidth(bar) > width || strings.Contains(bar, "↓9.7k 200 tok/s CH") != (width >= 80) ||
+		if ansi.StringWidth(bar) > width || strings.Contains(bar, "↓9.7k 200tok/s CH") != (width >= 80) ||
 			width >= 80 && !strings.HasSuffix(bar, "(mygrok) grok-4.7-build-fast • high") ||
-			!strings.Contains(m.totals(), "200 tok/s") {
+			!strings.Contains(m.totals(), "200tok/s") {
 			t.Fatal(width, bar)
 		}
 	}
