@@ -2,8 +2,14 @@
 
 Each session has a private `transcript.json`. The `messages` array is the
 context for the next model request. The `history_count` field is a cursor
-into the complete SQLite conversation. Keep it unchanged even when removing
-older messages.
+into the active path through the SQLite message tree. Keep it and the
+optional `tree_revision` unchanged when removing older messages.
+
+Changing position with `/tree` invalidates the previous working snapshot.
+The next turn rebuilds context from the selected path. This excludes
+sibling branches even when their message counts match. Manual edits and
+`/compact` summaries belong to the working snapshot and are lost when
+switching paths. Reopening the current position keeps the snapshot.
 
 ```json
 {

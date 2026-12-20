@@ -72,7 +72,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err = db.Exec("PRAGMA journal_mode=WAL;\n" + schema); err != nil {
+	if _, err = db.Exec("PRAGMA journal_mode=WAL; BEGIN IMMEDIATE;\n" + schema + "COMMIT;"); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -212,9 +212,16 @@ func (s *Store) GetOrCreateBound(workspace, terminalID, model, title string) (Se
 	return v, tx.Commit()
 }
 
+// Position distinguishes two paths with the same number of messages.
+// Revision changes on navigation, not on ordinary appends.
+func (s *Store) Position(id string) (depth, revision int, err error) {
+	err = s.db.QueryRow(`SELECT coalesce(l.depth,0),h.revision FROM session_heads h
+	 LEFT JOIN message_links l ON l.seq=h.leaf WHERE h.session_id=?`, id).Scan(&depth, &revision)
+	return
+}
+
 func (s *Store) Count(id string) (int, error) {
-	var count int
-	err := s.db.QueryRow("SELECT count(*) FROM messages WHERE session_id=?", id).Scan(&count)
+	count, _, err := s.Position(id)
 	return count, err
 }
 
@@ -225,14 +232,17 @@ func (s *Store) History(id string) ([]provider.Message, error) {
 // HistoryFrom reads messages from a zero-based offset. A negative offset
 // selects the last -offset messages for the interactive history view.
 func (s *Store) HistoryFrom(id string, offset int) ([]provider.Message, error) {
-	query := "SELECT data FROM messages WHERE session_id=? ORDER BY seq LIMIT -1 OFFSET ?"
-	if offset < 0 {
-		query = `SELECT data FROM
-			(SELECT seq,data FROM messages WHERE session_id=? ORDER BY seq DESC LIMIT ?)
-			ORDER BY seq`
-		offset = -offset
-	}
-	rows, err := s.db.Query(query, id, offset)
+	// Walk backwards only as far as needed. Sort ids before reading data
+	// so a short tail does not materialize old tool output.
+	rows, err := s.db.Query(`WITH RECURSIVE path(seq,remaining) AS (
+	 SELECT h.leaf,CASE WHEN ?1<0 THEN -?1 ELSE l.depth-?1 END
+	 FROM session_heads h JOIN message_links l ON l.seq=h.leaf WHERE h.session_id=?2
+	 UNION ALL
+	 SELECT l.parent,p.remaining-1 FROM path p JOIN message_links l ON l.seq=p.seq
+	 WHERE p.remaining>1 AND l.parent>0
+	)
+	SELECT data FROM messages WHERE seq IN (SELECT seq FROM path WHERE remaining>0)
+	AND session_id=?2 ORDER BY seq`, offset, id)
 	if err != nil {
 		return nil, err
 	}

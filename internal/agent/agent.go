@@ -28,6 +28,7 @@ type Agent struct {
 	Store                     *session.Store
 	ID, Model, Workspace, Dir string
 	Interactive               bool
+	retryRevision             int
 }
 
 func (a *Agent) instructions() (string, error) {
@@ -109,7 +110,7 @@ func (a *Agent) turn(ctx context.Context, text string, resumeCount int, emit fun
 	}
 	var pending []provider.Message
 	if resumeCount >= 0 {
-		if s.Count != resumeCount || len(s.Messages) == 0 || s.Messages[len(s.Messages)-1].Role != "tool" {
+		if a.retryRevision != s.Revision || s.Count != resumeCount || len(s.Messages) == 0 || s.Messages[len(s.Messages)-1].Role != "tool" {
 			return "", errors.New("conversation changed since the failed request, resume it before sending another message")
 		}
 	} else {
@@ -153,6 +154,7 @@ func (a *Agent) turn(ctx context.Context, text string, resumeCount int, emit fun
 				count := -1
 				if len(pending) == 0 {
 					count = s.Count
+					a.retryRevision = s.Revision
 				}
 				emit(Event{Kind: "interrupted", Checkpoint: count})
 			}
@@ -172,7 +174,8 @@ func (a *Agent) turn(ctx context.Context, text string, resumeCount int, emit fun
 				batch = append(batch, result)
 				emit(Event{Kind: "result", Text: result.Content, ToolDuration: result.ToolDuration})
 			}
-			if edited, e := readSnapshot(path, s.Count); e == nil && edited.Count == s.Count {
+			if edited, e := readSnapshot(path); e == nil && edited.Count == s.Count {
+				edited.Revision = s.Revision
 				s = edited
 			} else {
 				emit(Event{Kind: "warning", Text: "Ignored invalid transcript edit."})

@@ -5,116 +5,95 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/lakkiy/oi/internal/provider"
 )
 
 type Point struct {
-	ID, Role, Text string
-	Offset, Depth  int
+	ID, Role, Text  string
+	Seq, Parent     int64
+	Active, Current bool
 }
 
-// Tree lists only user prompts, completed replies and branch tips. A turn's
-// tool calls and results always belong to the same side of a split.
+// Tree reads short previews only. A group of tool calls is selectable
+// just after its final result, never halfway through the group.
 func (s *Store) Tree(workspace, id string, fork bool) ([]Point, error) {
-	current, err := s.Get(workspace, id)
+	ss, err := s.Get(workspace, id)
 	if err != nil {
 		return nil, err
 	}
-	root := current.ID
-	type edge struct {
-		id string
-		at int
-	}
-	children := map[string][]edge{}
-	if !fork {
-		if err := s.db.QueryRow("SELECT root FROM branches WHERE session_id=?", current.ID).Scan(&root); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		rows, err := s.db.Query(`SELECT b.parent,b.session_id,b.split FROM branches b JOIN sessions s ON b.session_id=s.id
-   WHERE b.root=? AND s.workspace=? ORDER BY b.split,s.updated`, root, workspace)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var parent string
-			var e edge
-			if err := rows.Scan(&parent, &e.id, &e.at); err != nil {
-				return nil, err
-			}
-			children[parent] = append(children[parent], e)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-		rows.Close()
-	}
-	var points []Point
-	var visit func(string, int, int) error
-	visit = func(sid string, start, depth int) error {
-		ss, err := s.Get(workspace, sid)
-		if err != nil {
-			return err
-		}
-		history, err := s.previews(sid, start)
-		if err != nil {
-			return err
-		}
-		kids := children[sid]
-		for i := 0; i <= len(history); i++ {
-			offset := start + i
-			for len(kids) > 0 && kids[0].at == offset {
-				if err := visit(kids[0].id, offset, depth+1); err != nil {
-					return err
-				}
-				kids = kids[1:]
-			}
-			if i == len(history) {
-				break
-			}
-			msg := history[i]
-			switch {
-			case msg.Role == "user":
-				points = append(points, Point{sid, "user", msg.Content, offset, depth})
-			case !fork && msg.Role == "assistant":
-				points = append(points, Point{sid, "oi", msg.Content, offset + 1, depth})
-			}
-		}
-		if !fork {
-			points = append(points, Point{sid, "tip", ss.Title, start + len(history), depth})
-		}
-		return nil
-	}
-	err = visit(root, 0, 0)
-	return points, err
-}
-
-// A preview keeps the original offsets without loading tool logs or
-// entire model responses into the menu. Split reads the full draft later.
-func (s *Store) previews(id string, start int) ([]provider.Message, error) {
-	rows, err := s.db.Query(`SELECT
-  CASE WHEN coalesce(json_array_length(data,'$.calls'),0)=0 THEN data->>'$.role' ELSE 'call' END,
-  substr(data->>'$.content',1,180)
-  FROM messages WHERE session_id=? ORDER BY seq LIMIT -1 OFFSET ?`, id, start)
+	rows, err := s.db.Query(`SELECT m.seq,l.parent,h.leaf,
+	 m.data->>'$.role',substr(m.data->>'$.content',1,180),
+	 coalesce(json_array_length(m.data,'$.calls'),0),
+	 substr(m.data->>'$.calls[0].arguments',1,2048)
+	 FROM messages m JOIN message_links l ON m.seq=l.seq
+	 JOIN session_heads h ON h.session_id=m.session_id
+	 WHERE m.session_id=? ORDER BY m.seq`, ss.ID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var result []provider.Message
+	var points []Point
+	var leaf int64
+	var group Point
+	pending := 0
 	for rows.Next() {
-		var msg provider.Message
-		if err := rows.Scan(&msg.Role, &msg.Content); err != nil {
+		p := Point{ID: ss.ID}
+		var calls int
+		var args sql.NullString
+		if err = rows.Scan(&p.Seq, &p.Parent, &leaf, &p.Role, &p.Text, &calls, &args); err != nil {
 			return nil, err
 		}
-		result = append(result, msg)
+		switch {
+		case calls > 0:
+			group = p
+			group.Role = "tool"
+			var cmd struct{ Command string }
+			if json.Unmarshal([]byte(args.String), &cmd) == nil && cmd.Command != "" {
+				group.Text = cmd.Command
+			}
+			pending = calls
+			continue
+		case p.Role == "tool":
+			if pending > 0 {
+				pending--
+				if pending > 0 {
+					continue
+				}
+				group.Seq = p.Seq
+				p = group
+			}
+		}
+		points = append(points, p)
 	}
-	return result, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	active := leaf
+	for i := len(points) - 1; i >= 0; i-- {
+		p := &points[i]
+		p.Current = p.Seq == leaf
+		if p.Seq == active {
+			p.Active = true
+			active = p.Parent
+		}
+	}
+	if fork {
+		users := points[:0]
+		for _, p := range points {
+			if p.Role == "user" {
+				users = append(users, p)
+			}
+		}
+		return users, nil
+	}
+	return points, nil
 }
 
-// Split copies an immutable prefix and binds the tab in one transaction.
-// Independent forks are roots of their own trees.
-func (s *Store) Split(workspace, key, model string, p Point, fork bool) (Session, string, error) {
+// Navigate moves the cursor without copying a message or changing the
+// terminal binding. Only an explicit fork owns another session.
+func (s *Store) Navigate(workspace, key, model string, p Point, fork bool) (Session, string, error) {
 	unlock, err := s.Lock(p.ID)
 	if err != nil {
 		return Session{}, "", err
@@ -129,49 +108,76 @@ func (s *Store) Split(workspace, key, model string, p Point, fork bool) (Session
 	if err != nil {
 		return Session{}, "", err
 	}
-	dst, draft := src, ""
-	if p.Role != "tip" {
-		offset := p.Offset
-		if p.Role == "oi" {
-			offset--
-		}
-		if offset < 0 {
-			return Session{}, "", ErrNotFound
-		}
-		var data string
-		if err = tx.QueryRow("SELECT data FROM messages WHERE session_id=? ORDER BY seq LIMIT 1 OFFSET ?", p.ID, offset).Scan(&data); err != nil {
-			return Session{}, "", err
-		}
-		var msg provider.Message
-		if json.Unmarshal([]byte(data), &msg) != nil {
-			return Session{}, "", ErrNotFound
-		}
-		if p.Role == "user" && msg.Role == "user" {
-			draft = msg.Content
-		} else if p.Role != "oi" || msg.Role != "assistant" || len(msg.Calls) != 0 || fork {
-			return Session{}, "", errors.New("invalid branch point")
-		}
-		title := "Branch · " + src.Title
-		if fork {
-			title = "Fork · " + src.Title
-		}
-		dst, err = create(tx, workspace, model, strings.TrimSpace(title))
+	var data string
+	var parent, leaf int64
+	err = tx.QueryRow(`SELECT m.data,l.parent,h.leaf FROM messages m
+	JOIN message_links l ON l.seq=m.seq JOIN session_heads h ON h.session_id=m.session_id
+	WHERE m.session_id=? AND m.seq=?`, p.ID, p.Seq).Scan(&data, &parent, &leaf)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Session{}, "", ErrNotFound
+	}
+	if err != nil {
+		return Session{}, "", err
+	}
+	var msg provider.Message
+	if err = json.Unmarshal([]byte(data), &msg); err != nil {
+		return Session{}, "", err
+	}
+	target, draft := p.Seq, ""
+	if msg.Role != p.Role || len(msg.Calls) > 0 || fork && msg.Role != "user" {
+		return Session{}, "", errors.New("invalid tree selection")
+	}
+	switch msg.Role {
+	case "user":
+		target, draft = parent, msg.Content
+	case "assistant":
+	case "tool":
+		var more bool
+		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages m JOIN message_links l ON l.seq=m.seq
+		WHERE m.session_id=? AND l.parent=? AND m.data->>'$.role'='tool')`, p.ID, p.Seq).Scan(&more)
 		if err != nil {
 			return Session{}, "", err
 		}
-		if _, err = tx.Exec("INSERT INTO messages(session_id,data) SELECT ?,data FROM messages WHERE session_id=? ORDER BY seq LIMIT ?", dst.ID, p.ID, p.Offset); err != nil {
+		if more {
+			return Session{}, "", errors.New("incomplete tool group")
+		}
+	default:
+		return Session{}, "", ErrNotFound
+	}
+	if fork {
+		dst, err := create(tx, workspace, model, strings.TrimSpace("Fork · "+src.Title))
+		if err != nil {
 			return Session{}, "", err
 		}
-		if !fork {
-			_, err = tx.Exec(`INSERT INTO branches(session_id,root,parent,split)
-   VALUES(?,coalesce((SELECT root FROM branches WHERE session_id=?),?),?,?)`, dst.ID, p.ID, p.ID, p.ID, p.Offset)
-			if err != nil {
-				return Session{}, "", err
-			}
+		_, err = tx.Exec(`WITH RECURSIVE path(seq) AS (
+		 SELECT ? UNION ALL SELECT parent FROM message_links JOIN path USING(seq) WHERE parent>0
+		)
+		INSERT INTO messages(session_id,data) SELECT ?,data FROM messages
+		WHERE session_id=? AND seq IN path ORDER BY seq`, target, dst.ID, p.ID)
+		if err != nil {
+			return Session{}, "", err
+		}
+		if err = bind(tx, workspace, key, dst.ID); err != nil {
+			return Session{}, "", err
+		}
+		return dst, draft, tx.Commit()
+	}
+	if target != leaf {
+		if _, err = tx.Exec("UPDATE session_heads SET leaf=?,revision=revision+1 WHERE session_id=?", target, p.ID); err != nil {
+			return Session{}, "", err
+		}
+		if _, err = tx.Exec(`INSERT INTO session_context(session_id,last_input)
+		 VALUES(?,coalesce((SELECT last_input FROM message_links WHERE seq=?),0))
+		 ON CONFLICT(session_id) DO UPDATE SET last_input=excluded.last_input`, p.ID, target); err != nil {
+			return Session{}, "", err
+		}
+		if _, err = tx.Exec("UPDATE sessions SET updated=? WHERE id=?", time.Now().UnixNano(), p.ID); err != nil {
+			return Session{}, "", err
+		}
+		src, err = read(tx.QueryRow("SELECT "+columns+" FROM sessions WHERE id=?", p.ID))
+		if err != nil {
+			return Session{}, "", err
 		}
 	}
-	if err = bind(tx, workspace, key, dst.ID); err != nil {
-		return Session{}, "", err
-	}
-	return dst, draft, tx.Commit()
+	return src, draft, tx.Commit()
 }

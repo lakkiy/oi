@@ -27,18 +27,26 @@ cursor unchanged when editing the messages.
 `/name <title>` sets the display name. Without a title it opens the name
 for editing. Use `oi sessions` or `oi -r` to find named conversations.
 
-Use `/tree` to browse prompts, completed answers and branch tips.
-Type a search term, move with `C-p` or `C-n`, and press Enter.
+Use `/tree` to move within the same session. The selected position
+survives a restart. The session ID, terminal binding, name, goal, model
+and cumulative token totals stay the same.
 
-- A prompt starts a new branch just before that message. The editor
-  contains the original text for revision.
-- An answer starts a branch just after it. A tool call and all of its
-  replies stay together.
-- A tip reopens that existing branch and its saved working context.
+- Select a prompt to return to the point before it. Edit the original
+  text in the input box and press Enter when ready.
+- Select an answer to continue after it. A tool call and all its results
+  form one selectable step.
+- Select the current position to close the tree without moving.
 
-`/fork` lists prompts in this conversation. It opens the same editable
-draft as branching from a prompt, in a separate tree. Branches and
-forks copy a prefix of the recorded history and start fresh usage
-counters without inheriting later goals. They have their own session
-IDs. The original remains available. Neither operation submits a draft,
-replays commands, or rewinds files on disk.
+Moving leaves the existing messages intact. Sending from an earlier
+position creates a sibling branch. To return to the original path, open
+`/tree` again and select its last answer. See the [tree keys](tui.md#session-tree)
+and how navigation affects [working context](context.md).
+
+Use `/fork` to create a separate session. Select a prompt from any branch
+to copy the history up to but excluding that prompt. The new session
+starts with the prompt in the editor, fresh usage counters and no goal.
+It becomes the current session for the terminal.
+
+Neither command sends the draft, reruns tools or changes files on disk
+in the workspace. Sessions created by older versions of `/tree` remain
+separate and available through `oi -r`.

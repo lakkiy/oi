@@ -298,9 +298,9 @@ func execute(ctx context.Context, o options, in *os.File, out, stderr io.Writer)
 		Initial: initial, Skills: a.Skills, Settings: &a.Config, Models: cfg.KnownModels(),
 		Goal: goal, Compact: a.Compact, ContextInput: s.ContextInput, Window: func(name string) int { return a.Config.Window(name) },
 		Tree: func(fork bool) ([]session.Point, error) { return store.Tree(ws, a.ID, fork) },
-		Split: func(p session.Point, fork bool) (tui.Destination, error) {
+		Navigate: func(p session.Point, fork bool) (tui.Destination, error) {
 			var d tui.Destination
-			ss, draft, err := store.Split(ws, key, a.Model, p, fork)
+			ss, draft, err := store.Navigate(ws, key, a.Model, p, fork)
 			if err != nil {
 				return d, err
 			}

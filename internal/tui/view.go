@@ -351,6 +351,9 @@ func (m *model) menu() []string {
 	// Leave at least one line of history visible above the composer.
 	limit := m.height - m.input.Height() - 4
 	if m.choices != nil {
+		if m.choices.tree != nil {
+			return nil
+		}
 		return m.choices.menu(m.input.Value(), m.width, limit)
 	}
 	return m.editor.menu(m.input.Value(), m.width, limit)
@@ -396,6 +399,9 @@ func screen(content string) tea.View {
 func (m *model) View() tea.View {
 	if m.height < 5 || m.width < 10 {
 		return screen(ansi.Truncate("oi · Resize terminal", m.width, ""))
+	}
+	if m.choices != nil && m.choices.tree != nil {
+		return m.treeView()
 	}
 	rows := []string{m.log.View()}
 	rows = append(rows, m.menu()...)

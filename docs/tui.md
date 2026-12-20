@@ -76,7 +76,8 @@ terminals that support it.
 | `/goal` | Inspect the goal, or start one with `/goal <objective>` |
 | `/compact [focus]` | [Summarize](context.md) earlier context without deleting history |
 | `/name <title>` | Set the display name in `oi -r` and `oi sessions` |
-| `/tree` | [Explore the session tree](sessions.md) or branch from a past message |
+| `/skill:<name>` | Run a [skill](skills.md), for example `/skill:commit` |
+| `/tree` | [Navigate message history](sessions.md) within this session |
 | `/fork` | Create an independent copy before a selected prompt |
 | `/model proxy/team/model:high` | Switch [connection, model and effort](providers.md) |
 | `/diff` | Inspect tracked changes against Git HEAD |
@@ -140,6 +141,18 @@ to type special characters, press `Esc` then the letter. For example, press
 Use your terminal's paste shortcut. You can edit the next draft while a
 reply streams. Scroll away from the bottom to pause following new text.
 Use `M->` to return to the latest message.
+
+## Session tree
+
+Open `/tree` to see the current path first. A `•` marks each step on that
+path and `●` marks the current position. The highlighted row is the
+selection. Type one or more words to search the role and preview.
+
+Use `C-p` and `C-n` or the mouse wheel to move, `M-v` and `C-v` to page,
+and `M-<` and `M->` to jump to either end. Press `C-t` to cycle through
+all messages, hide tools or show prompts only. With an empty search,
+`Tab` folds or unfolds the selected subtree. Press Enter to navigate
+or `C-g` to cancel. Use `/fork` for a separate conversation.
 
 ## Session picker
 

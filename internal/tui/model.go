@@ -25,7 +25,7 @@ type Config struct {
 	Skills                            []skill.Skill
 	Rename                            func(string) (string, error)
 	Tree                              func(bool) ([]session.Point, error)
-	Split                             func(session.Point, bool) (Destination, error)
+	Navigate                          func(session.Point, bool) (Destination, error)
 	Settings                          *config.Config
 	Initial                           string
 	Models                            []string
@@ -158,6 +158,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.choices.hint = m.catalogHint
 		}
 	case tea.MouseWheelMsg:
+		if m.choices != nil && m.choices.tree != nil {
+			switch msg.Button {
+			case tea.MouseWheelUp:
+				m.choosePoint("ctrl+p")
+			case tea.MouseWheelDown:
+				m.choosePoint("ctrl+n")
+			}
+			return m, nil
+		}
 		switch msg.Button {
 		case tea.MouseWheelUp:
 			m.log.ScrollUp(3)

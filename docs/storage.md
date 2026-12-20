@@ -10,7 +10,8 @@ data from another. Use a local filesystem that supports file locks.
 | `session_context` | Input tokens reported for the latest committed model request |
 | `messages` | Ordered messages including tool calls and results |
 | `goals` | Objective and state of a session goal |
-| `branches` | Root, parent and split offset of a tree branch |
+| `message_links` | Parent message, depth and input token count at each step |
+| `session_heads` | Selected message and navigation revision for each session |
 | `bindings` | Current session for a terminal or channel in a workspace |
 | `processed_updates` | Claimed channel deliveries by source and update ID |
 
@@ -18,6 +19,10 @@ The context count includes cached input and may shrink after context edits.
 Session totals continue accumulating. The first open adds the table to
 older databases without changing their messages or counters. A stored zero
 means the latest count is unknown, including sessions saved before the upgrade.
+
+When opening a pre-tree database, oi links the existing messages of each
+session in order and selects its last message. Moving through the tree
+updates the selected position. New messages attach to that position.
 
 The database uses WAL. A transaction commits each batch of messages and
 its usage counters together. The runtime holds a per-session file lock

@@ -8,11 +8,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/lakkiy/oi/internal/provider"
-	"github.com/lakkiy/oi/internal/session"
 )
 
 type choices struct {
-	points                 map[string]session.Point
+	tree                   *treePicker
 	command, current, hint string
 	items                  []string
 	index                  int
@@ -92,9 +91,6 @@ func (c *choices) menu(value string, width, limit int) []string {
 	}
 	if len(hits) == 0 {
 		hint := "Type provider/model and press Enter"
-		if c.points != nil {
-			hint = "No matching messages"
-		}
 		if c.command == "/thinking" {
 			hint = "No matching effort"
 		} else if c.command == "/login" {
@@ -120,6 +116,9 @@ func (c *choices) menu(value string, width, limit int) []string {
 
 func (m *model) choose(chord string) (bool, tea.Cmd) {
 	c := m.choices
+	if c.tree != nil {
+		return m.choosePoint(chord), nil
+	}
 	value := m.input.Value()
 	hits := c.matches(value)
 	switch chord {
@@ -137,12 +136,6 @@ func (m *model) choose(chord string) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case "tab", "ctrl+i", "enter", "ctrl+m":
-		if c.points != nil {
-			if len(hits) > 0 {
-				m.moveTo(c.points[hits[min(c.index, len(hits)-1)]], c.command == "/fork")
-			}
-			return true, nil
-		}
 		if len(hits) > 0 {
 			value = c.command + " " + hits[min(c.index, len(hits)-1)]
 		} else if strings.TrimSpace(value) == c.command {

@@ -153,3 +153,49 @@ func BenchmarkTranscript(b *testing.B) {
 		}
 	}
 }
+
+func TestNavigationReplacesWorkingContext(t *testing.T) {
+	var turns atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Input []struct{ Content string } }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		var input []string
+		for _, msg := range req.Input {
+			input = append(input, msg.Content)
+		}
+		n := turns.Add(1)
+		want := []string{"original", "revised", "original|answer1|continue", "revised|answer2|again"}[n-1]
+		if strings.Join(input, "|") != want {
+			t.Errorf("turn %d: %q want %q", n, input, want)
+		}
+		fmt.Fprintf(w, `{"output":[{"type":"message","content":[{"type":"output_text","text":"answer%d"}]}]}`, n)
+	}))
+	defer server.Close()
+	a := exampleAgent(t, server.URL)
+	run := func(text string) {
+		t.Helper()
+		if _, err := a.Run(t.Context(), text, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move := func(i int) {
+		t.Helper()
+		nodes, err := a.Store.Tree(a.Workspace, a.ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = a.Store.Navigate(a.Workspace, "", a.Model, nodes[i], false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("original")
+	move(0)
+	run("revised")
+	move(1)
+	run("continue")
+	move(3)
+	run("again")
+}

@@ -10,9 +10,10 @@ import (
 	"github.com/lakkiy/oi/internal/provider"
 )
 
-// Count is a cursor into the append-only history, not the length of Messages.
+// Count is a cursor into the active path, not the length of Messages.
 // A database commit can survive an interrupted snapshot replacement.
 type snapshot struct {
+	Revision int                `json:"tree_revision,omitempty"`
 	Count    int                `json:"history_count"`
 	Messages []provider.Message `json:"messages"`
 }
@@ -36,13 +37,13 @@ func (s snapshot) save(path string) error {
 	return os.Rename(f.Name(), path)
 }
 
-func readSnapshot(path string, limit int) (snapshot, error) {
+func readSnapshot(path string) (snapshot, error) {
 	var s snapshot
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return s, err
 	}
-	if json.Unmarshal(b, &s) != nil || s.Count < 0 || s.Count > limit || s.Messages == nil || !valid(s.Messages) {
+	if json.Unmarshal(b, &s) != nil || s.Count < 0 || s.Messages == nil || !valid(s.Messages) {
 		return snapshot{}, errors.New("invalid transcript or incomplete tool calls")
 	}
 	return s, nil
@@ -72,14 +73,19 @@ func valid(messages []provider.Message) bool {
 }
 
 func (a *Agent) load(path string, emit func(Event)) (snapshot, error) {
-	count, err := a.Store.Count(a.ID)
+	count, revision, err := a.Store.Position(a.ID)
 	if err != nil {
 		return snapshot{}, err
 	}
-	s, err := readSnapshot(path, count)
+	s, err := readSnapshot(path)
+	if s.Revision != revision {
+		s = snapshot{Revision: revision}
+	} else if s.Count > count {
+		err = errors.New("stale transcript")
+	}
 	if err != nil && !os.IsNotExist(err) {
 		emit(Event{Kind: "warning", Text: "Transcript could not be loaded. Restored the session history."})
-		s = snapshot{}
+		s = snapshot{Revision: revision}
 	}
 	tail, err := a.Store.HistoryFrom(a.ID, s.Count)
 	if err != nil {
