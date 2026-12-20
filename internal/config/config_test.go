@@ -48,7 +48,7 @@ func TestTerminalModelSettings(t *testing.T) {
 			"proxy": {"type": "openai-responses", "reasoning_summary": false},
 			"other": {"type": "openai-responses", "reasoning_summary": true}
 		},
-		"context_windows": {"proxy/team/model": 128000, "proxy/qwen:8b": 32000}
+		"context_windows": {"proxy/team/model": 128000, "proxy/qwen:8b": 32000, "proxy/gpt-6.3-astra": 1000000}
 	}`
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(settings), 0600); err != nil {
 		t.Fatal(err)
@@ -66,12 +66,14 @@ func TestTerminalModelSettings(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]int{
-		"proxy/team/model:high": 128000,
-		"proxy/team/model":      128000,
-		"proxy/qwen:8b":         32000,
-		"other/team/model":      0,
-		"proxy/unknown":         0,
-		"malformed":             0,
+		"proxy/team/model:high":    128000,
+		"proxy/team/model":         128000,
+		"proxy/qwen:8b":            32000,
+		"proxy/gpt-6.3-astra:high": 1000000,
+		"other/gpt-6.3-astra:high": 272000,
+		"other/team/model":         0,
+		"proxy/unknown":            0,
+		"malformed":                0,
 	} {
 		if got := c.Window(name); got != want {
 			t.Errorf("Window(%q) = %d, want %d", name, got, want)

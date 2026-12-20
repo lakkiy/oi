@@ -127,5 +127,13 @@ func (c Config) Window(name string) int {
 	if err != nil {
 		return 0
 	}
-	return c.ContextWindows[spec.Provider+"/"+spec.Model]
+	if limit, ok := c.ContextWindows[spec.Provider+"/"+spec.Model]; ok {
+		return limit
+	}
+	// Use the default context window from the Codex model catalog. The
+	// maximum available with an extended-context configuration can differ.
+	if spec.Model == "gpt-6.3-astra" {
+		return 272000
+	}
+	return 0
 }

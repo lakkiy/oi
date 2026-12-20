@@ -55,12 +55,16 @@ tags and reasoning levels.
 The context count shows the input tokens reported for the latest model
 request, including cached tokens. It measures context used on that request.
 The remaining capacity depends on the model, upcoming messages and tool
-results. The input, output and cache counters are session totals.
+results. The status line shows session input and output totals and the percentage
+of input tokens served from cache. Use `/usage` for the exact counts.
 
-Add a `context_windows` entry to show a limit alongside the context count.
-Use the exact connection and model name without the effort suffix.
-The sample limit above is illustrative. Without a matching entry, oi
-omits the limit. This setting only changes the display.
+Use `context_windows` to specify the denominator for the displayed
+percentage. Each key is a connection and model name without the effort
+suffix. The sample limit above is illustrative. For `gpt-6.3-astra`, oi
+defaults to the Codex catalog's standard 272,000-token window. Override
+it if your gateway uses another size. A zero disables the estimate.
+For unknown limits, oi displays only the latest input count. This
+setting only affects the display.
 
 On Responses connections, the TUI requests a provider-generated reasoning
 summary when you specify an effort other than `none` (for example, `:high`).
