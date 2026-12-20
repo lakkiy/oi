@@ -31,6 +31,7 @@ type Session struct {
 	ID, Workspace, Title, Model string
 	Updated                     time.Time
 	Input, Cached, Output       int
+	ContextInput                int // Last request, including cached tokens. Zero when unknown.
 }
 
 type Store struct {
@@ -80,14 +81,15 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-const columns = "id, workspace, title, model, updated, input, cached, output"
+const columns = `id, workspace, title, model, updated, input, cached, output,
+    coalesce((SELECT last_input FROM session_context WHERE session_id=sessions.id), 0)`
 
 type scanner interface{ Scan(...any) error }
 
 func read(row scanner) (Session, error) {
 	var v Session
 	var nanos int64
-	err := row.Scan(&v.ID, &v.Workspace, &v.Title, &v.Model, &nanos, &v.Input, &v.Cached, &v.Output)
+	err := row.Scan(&v.ID, &v.Workspace, &v.Title, &v.Model, &nanos, &v.Input, &v.Cached, &v.Output, &v.ContextInput)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNotFound
 	}
@@ -276,6 +278,11 @@ func (s *Store) Append(id, model string, messages []provider.Message, usage prov
 		return err
 	} else if n == 0 {
 		return ErrNotFound
+	}
+	_, err = tx.Exec(`INSERT INTO session_context (session_id, last_input) VALUES (?,?)
+        ON CONFLICT(session_id) DO UPDATE SET last_input=excluded.last_input`, id, usage.Input)
+	if err != nil {
+		return err
 	}
 	for _, msg := range messages {
 		data, err := json.Marshal(msg)

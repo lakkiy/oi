@@ -160,7 +160,7 @@ func TestRollbackOnAppendError(t *testing.T) {
 	if msgs, err := db.History(s.ID); err != nil || len(msgs) != 0 {
 		t.Fatal(msgs, err)
 	}
-	if got, err := db.Latest("here"); err != nil || got.Input != 0 || got.Model != s.Model {
+	if got, err := db.Latest("here"); err != nil || got.Input != 0 || got.ContextInput != 0 || got.Model != s.Model {
 		t.Fatal(got, err)
 	}
 }
@@ -207,5 +207,50 @@ func TestHistoryOffsetsAndTitle(t *testing.T) {
 		if got, err := db.HistoryFrom(s.ID, offset); err != nil || !reflect.DeepEqual(got, msgs[1:]) {
 			t.Fatal(got, err)
 		}
+	}
+}
+
+func TestLastContextSurvivesUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "oi.db")
+	db := testStore(t, path)
+	s, err := db.GetOrCreateBound("here", "tab", "test/model", "original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Append(s.ID, s.Model, []provider.Message{{Role: "user", Content: "hi"}}, provider.Usage{Input: 30}); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a database from before the new table existed.
+	if _, err := db.db.Exec("DROP TABLE session_context"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db = testStore(t, path)
+	if got, err := db.Bound("here", "tab"); err != nil || got.ContextInput != 0 || got.Input != 30 || got.Title != "original" {
+		t.Fatal(got, err)
+	}
+	if n, err := db.Count(s.ID); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	for _, input := range []int{50, 20} {
+		if err := db.Append(s.ID, s.Model, nil, provider.Usage{Input: input, Cached: 10}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db = testStore(t, path)
+	if got, err := db.Get("here", s.ID); err != nil || got.Input != 100 || got.Cached != 20 || got.ContextInput != 20 {
+		t.Fatal(got, err)
+	}
+	if err := db.Append(s.ID, s.Model, nil, provider.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.Latest("here"); err != nil || got.Input != 100 || got.ContextInput != 0 {
+		t.Fatal(got, err)
 	}
 }

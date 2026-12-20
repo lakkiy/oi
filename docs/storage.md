@@ -7,9 +7,15 @@ data from another. Use a local filesystem that supports file locks.
 | Table | Contents |
 | --- | --- |
 | `sessions` | ID, workspace, title, model, last update and cumulative token counts |
+| `session_context` | Input tokens reported for the latest committed model request |
 | `messages` | Ordered messages including tool calls and results |
 | `bindings` | Current session for a terminal or channel in a workspace |
 | `processed_updates` | Claimed channel deliveries by source and update ID |
+
+The context count includes cached input and may shrink after context edits.
+Session totals continue accumulating. The first open adds the table to
+older databases without changing their messages or counters. A stored zero
+means the latest count is unknown, including sessions saved before the upgrade.
 
 The database uses WAL. A transaction commits each batch of messages and
 its usage counters together. The runtime holds a per-session file lock
