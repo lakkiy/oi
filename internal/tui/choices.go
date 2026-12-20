@@ -192,6 +192,6 @@ func (m *model) switchModel(command, arg string) error {
 		}
 	}
 	m.cfg.Model, m.cfg.Hint = name, ""
-	m.note("Model", name)
+	m.note("Model", next.Provider+"/"+modelLabel(name))
 	return nil
 }

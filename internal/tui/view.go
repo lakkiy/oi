@@ -15,18 +15,19 @@ import (
 )
 
 var (
-	strong   = lipgloss.NewStyle().Bold(true)
-	accent   = strong.Foreground(lipgloss.Color("42"))
-	user     = lipgloss.NewStyle().Foreground(lipgloss.Color("111"))
-	muted    = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
-	thinking = lipgloss.NewStyle().Foreground(lipgloss.Color("140"))
-	amber    = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
-	failure  = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
-	added    = lipgloss.NewStyle().Foreground(lipgloss.Color("77"))
-	hunk     = lipgloss.NewStyle().Foreground(lipgloss.Color("38"))
-	band     = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("254"))
-	comment  = muted.Italic(true)
-	rule     = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	strong    = lipgloss.NewStyle().Bold(true)
+	accent    = strong.Foreground(lipgloss.Color("42"))
+	user      = lipgloss.NewStyle().Foreground(lipgloss.Color("111"))
+	muted     = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	thinking  = lipgloss.NewStyle().Foreground(lipgloss.Color("140"))
+	amber     = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	failure   = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
+	added     = lipgloss.NewStyle().Foreground(lipgloss.Color("77"))
+	hunk      = lipgloss.NewStyle().Foreground(lipgloss.Color("38"))
+	band      = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("254"))
+	errorBand = lipgloss.NewStyle().Background(lipgloss.Color("52")).Foreground(lipgloss.Color("224"))
+	comment   = muted.Italic(true)
+	rule      = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 )
 
 // Untrusted text must not be able to issue commands to the terminal.
@@ -81,12 +82,16 @@ func summaryEntry(text string) entry {
 // keep the same indentation and fill the terminal even after a resize.
 func (e entry) render(width int) []string {
 	switch e.kind {
-	case "user":
+	case "user", "error":
+		style := band
+		if e.kind == "error" {
+			style = errorBand
+		}
 		rows := wrap(e.text, max(1, width-2))
 		for i, line := range rows {
-			rows[i] = band.Render(" " + line + strings.Repeat(" ", max(0, width-1-ansi.StringWidth(line))))
+			rows[i] = style.Render(" " + line + strings.Repeat(" ", max(0, width-1-ansi.StringWidth(line))))
 		}
-		pad := band.Render(strings.Repeat(" ", width))
+		pad := style.Render(strings.Repeat(" ", width))
 		return append(append([]string{pad}, rows...), pad)
 	case "assistant":
 		return append([]string{accent.Render("oi")}, markdown(e.text, width)...)
@@ -102,6 +107,10 @@ func (e entry) render(width int) []string {
 }
 
 func (m *model) note(label, body string) {
+	if label == "Error" {
+		m.entries = append(m.entries, entry{kind: "error", text: "Error\n" + strings.TrimSpace(plain(body))})
+		return
+	}
 	if label == "oi" {
 		m.entries = append(m.entries, entry{kind: "assistant", text: plain(body)})
 		return
@@ -113,23 +122,12 @@ func card(label, body string) string {
 	body = strings.TrimSpace(plain(body))
 	style := strong
 	switch label {
-	case "Error":
-		style, body = failure.Bold(true), coloredLines(failure, body)
 	case "Stopped", "Warning", "Retry", "Setup":
 		style = amber.Bold(true)
 	case "Diff":
 		style, body = hunk.Bold(true), highlightDiff(body)
 	}
 	return style.Render(inline(label)) + "\n" + body
-}
-
-// Style lines separately so a long paragraph cannot pad every other line.
-func coloredLines(style lipgloss.Style, text string) string {
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		lines[i] = style.Render(line)
-	}
-	return strings.Join(lines, "\n")
 }
 
 func highlightDiff(text string) string {
@@ -263,7 +261,7 @@ func (m *model) refresh(follow bool) {
 }
 
 func (m *model) contextLabel() string {
-	label := fmt.Sprintf("ctx %d", m.cfg.ContextInput)
+	label := fmt.Sprintf("context %d", m.cfg.ContextInput)
 	if m.cfg.Window != nil {
 		if n := m.cfg.Window(m.cfg.Model); n > 0 {
 			label += fmt.Sprintf("/%d", n)
@@ -284,6 +282,17 @@ func tokens(n int) string {
 	return strings.TrimSuffix(value, ".0") + unit
 }
 
+func modelLabel(name string) string {
+	spec, err := provider.ParseModel(name)
+	if err != nil {
+		return inline(name)
+	}
+	if spec.Effort == "" {
+		return spec.Model
+	}
+	return spec.Model + " • " + spec.Effort
+}
+
 func (m *model) footer() string {
 	u := m.cfg.Usage
 	rate := 0.0
@@ -291,7 +300,7 @@ func (m *model) footer() string {
 		rate = 100 * float64(u.Cached) / float64(u.Input)
 	}
 	used := m.cfg.ContextInput
-	ctx := "ctx " + tokens(used)
+	ctx := tokens(used) + "/?"
 	if m.cfg.Window != nil {
 		if limit := m.cfg.Window(m.cfg.Model); limit > 0 {
 			ctx = fmt.Sprintf("%.1f%%/%s", 100*float64(used)/float64(limit), tokens(limit))
@@ -307,7 +316,7 @@ func (m *model) footer() string {
 	}
 	// The footer must stay one row tall as counts change or Git responds.
 	// Prefer the usage and project on narrow displays.
-	right := thinking.Render(inline(m.cfg.Model))
+	right := thinking.Render(modelLabel(m.cfg.Model))
 	gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right)
 	if right != "" && gap >= 2 {
 		return left + strings.Repeat(" ", gap) + right

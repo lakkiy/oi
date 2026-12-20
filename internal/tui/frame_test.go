@@ -58,7 +58,7 @@ func TestPaintBeforeCompletion(t *testing.T) {
 		t.Fatal(v)
 	}
 	footer := v[strings.LastIndexByte(v, '\n')+1:]
-	if !strings.HasPrefix(footer, "↑43 ↓10 CH70% 0.4%/8.2k   repo (topic)") || !strings.HasSuffix(footer, "test/proxy:high") {
+	if !strings.HasPrefix(footer, "↑43 ↓10 CH70% 0.4%/8.2k   repo (topic)") || !strings.HasSuffix(footer, "proxy • high") {
 		t.Fatal(v)
 	}
 }
@@ -304,14 +304,14 @@ func TestCompactStatus(t *testing.T) {
 		if w >= 48 && !strings.HasPrefix(bar, "↑29k ↓13k CH99% 4.0%/1M   oi (master)") {
 			t.Fatal(bar)
 		}
-		if w == 120 && !strings.HasSuffix(bar, "demo/example:high") {
+		if w == 120 && !strings.HasSuffix(bar, "example • high") {
 			t.Fatal(bar)
 		}
 	}
 	m.resize(80, 18)
 	m.cfg.Window = nil
 	m.cfg.Usage = provider.Usage{}
-	if bar := ansi.Strip(m.footer()); !strings.HasPrefix(bar, "↑0 ↓0 CH0% ctx 40k") {
+	if bar := ansi.Strip(m.footer()); !strings.HasPrefix(bar, "↑0 ↓0 CH0% 40k/?") {
 		t.Fatal(bar)
 	}
 }
@@ -342,5 +342,42 @@ func TestHistoryBandsAndComments(t *testing.T) {
 	m.refresh(true)
 	if m.log.GetContent() != live {
 		t.Fatal("finished summary lost formatting")
+	}
+}
+
+func TestFooterModelAndWindow(t *testing.T) {
+	m := newModel(t.Context(), Config{
+		Model: "mygrok/grok-4.7-build-fast:high", Window: func(string) int { return 500000 },
+	})
+	got := ansi.Strip(m.footer())
+	if !strings.HasPrefix(got, "↑0 ↓0 CH0% 0.0%/500k") || !strings.HasSuffix(got, "grok-4.7-build-fast • high") ||
+		strings.Contains(got, "mygrok/") || strings.Contains(got, "ctx") {
+		t.Fatal(got)
+	}
+	for name, want := range map[string]string{
+		"demo/team/model:free": "team/model:free",
+		"demo/qwen:8b:high":    "qwen:8b • high",
+		"demo/model":           "model",
+	} {
+		if got := modelLabel(name); got != want {
+			t.Errorf("modelLabel(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestErrorBand(t *testing.T) {
+	m := newModel(t.Context(), Config{})
+	m.note("Error", "provider: HTTP 400 Bad Request\n/retry to try this step again\x1b[32m")
+	for _, width := range []int{80, 16, 43} {
+		m.resize(width, 24)
+		rows := strings.Split(m.log.GetContent(), "\n")
+		for _, row := range rows {
+			if ansi.StringWidth(row) != width || !strings.Contains(row, "48;5;52") || strings.Contains(row, "\x1b[32m") {
+				t.Fatalf("unshaded or unsafe error row %q", row)
+			}
+		}
+		if !strings.Contains(ansi.Strip(rows[1]), "Error") || strings.TrimSpace(ansi.Strip(rows[0]+rows[len(rows)-1])) != "" {
+			t.Fatal(rows)
+		}
 	}
 }
