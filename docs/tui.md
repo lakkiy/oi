@@ -32,6 +32,18 @@ A blank row separates the draft from the one-line status bar. For example,
   at the right when there is room. Use `/usage` for exact counts and
   `/model` to check the active connection and model.
 
+## Tool output
+
+Completed commands have a green background for success or red for failure.
+The output appears between the command and its exit status. New calls
+also show elapsed time, which stays in the local history when you resume.
+Long commands initially show two rows. For output longer than six rows,
+oi shows the first and last three, measured after wrapping.
+
+Press `C-o` to expand all tool results and press it again to collapse them.
+This only changes the display. The [Bash output limit](tools.md#output-and-context)
+still applies to the saved result. Expanding never reruns a command.
+
 ## Slash commands
 
 Type `/` to see available commands. Continue typing to filter the list.
@@ -108,6 +120,7 @@ to type special characters, press `Esc` then the letter. For example, press
 | C-y | Insert the most recent cut, including consecutive cuts |
 | M-v / C-v | Scroll backward / forward one screen |
 | M-< / M-> | Jump to the beginning / end of the conversation |
+| C-o | Expand or collapse tool output |
 | C-l | Redraw the screen |
 | C-g | Dismiss suggestions or cancel the active task |
 | C-c | Stop the running task or exit while idle |

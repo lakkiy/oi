@@ -191,6 +191,9 @@ func (m *model) edit(k tea.KeyPressMsg) tea.Cmd {
 			}
 			return tea.Quit
 		}
+	case "ctrl+o":
+		m.toggleTools()
+		return nil
 	case "ctrl+l":
 		return tea.ClearScreen
 	case "alt+v":

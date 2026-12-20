@@ -25,6 +25,8 @@ type Message struct {
 	Content string `json:"content"`
 	CallID  string `json:"call_id,omitempty"`
 	Calls   []Call `json:"calls,omitempty"`
+	// Local history metadata. Neither transport includes it in requests.
+	ToolDuration time.Duration `json:"tool_duration_ns,omitempty"`
 }
 
 type Call struct {

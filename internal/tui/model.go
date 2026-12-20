@@ -60,6 +60,7 @@ type model struct {
 	catalogGeneration   int
 	catalogHint         string
 	compacting          bool
+	expandTools         bool
 	cfg                 Config
 	ctx                 context.Context
 	workers             sync.WaitGroup
@@ -238,7 +239,7 @@ func (m *model) receive(msg batch) tea.Cmd {
 			m.command(ev.Text)
 			m.activity, m.usedTool = "Running bash", true
 		case "result":
-			m.result(ev.Text)
+			m.result(ev.Text, ev.ToolDuration)
 			m.activity = "Thinking"
 		case "usage":
 			m.cfg.Usage.Input += ev.Usage.Input
@@ -315,7 +316,7 @@ func (m *model) submit() tea.Cmd {
 	case "/help":
 		m.note("Help", "Enter send · Ctrl+J newline · C-g cancel · C-c stop or quit\n"+
 			"C-a/e line ends · C-b/f character · M-b/f word · C-p/n line or suggestion\n"+
-			"C-k/u/w cut · C-y yank · M-v/C-v scroll · M-</> top/end\n"+
+			"C-k/u/w cut · C-y yank · M-v/C-v scroll · M-</> top/end · C-o toggle tool output\n"+
 			"/login /model /thinking /goal /compact /tree /fork\n/name /usage /diff /retry /new /clear /quit")
 	case "/usage":
 		m.note("Session "+m.cfg.SessionID, m.totals()+" · "+m.contextLabel())

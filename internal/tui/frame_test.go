@@ -69,21 +69,31 @@ func TestToolAndDiffColors(t *testing.T) {
 	m.userMessage("hello")
 	m.note("oi", "world")
 	m.command("git diff")
-	m.result(diff + "\n[exit 0]")
+	m.result(diff+"\n[exit 0]", 87*time.Millisecond)
 	m.command("false")
-	m.result("problem\x1b]52;c;inject\a\n[exit 1]")
+	m.result("problem\x1b]52;c;inject\a\n[exit 1]", 2300*time.Millisecond)
 	m.Update(diffMsg{patch: diff})
 	m.note("oi", "```diff\n"+diff+"\n```")
 	m.refresh(true)
 	v := m.log.GetContent()
-	for _, item := range []string{band.Render(" hello" + strings.Repeat(" ", m.width-6)), "world", amber.Render("$ git diff"), added.Render("✓ [exit 0]"), failure.Render("✗ [exit 1]"), "problem"} {
+	for _, item := range []string{band.Render(" hello" + strings.Repeat(" ", m.width-6)), "world", "$ git diff", "✓ [exit 0] · 87ms", "✗ [exit 1] · 2.3s", "problem"} {
 		if !strings.Contains(v, item) {
-			t.Fatalf("missing style for %q in %q", item, v)
+			t.Fatalf("missing %q in %q", item, v)
 		}
 	}
-	if strings.Count(v, added.Render("+new")) != 3 || strings.Count(v, failure.Render("-old")) != 3 ||
-		strings.Count(v, hunk.Render("@@ -1 +1 @@")) != 3 || strings.Contains(v, "inject") {
-		t.Fatal(v)
+	if strings.Count(v, "48;2;21;44;35") != 6 || strings.Count(v, "48;2;57;30;35") != 3 || strings.Contains(v, "inject") {
+		t.Fatalf("unexpected tool backgrounds or unsafe output: %q", v)
+	}
+	for text, color := range map[string]string{"+new": "38;5;77", "-old": "38;5;203", "@@ -1 +1 @@": "38;5;38"} {
+		count := 0
+		for line := range strings.SplitSeq(v, "\n") {
+			if strings.Contains(line, text) && strings.Contains(line, color) {
+				count++
+			}
+		}
+		if count != 3 {
+			t.Fatalf("missing diff highlighting for %s: %q", text, v)
+		}
 	}
 }
 

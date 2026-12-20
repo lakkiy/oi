@@ -44,6 +44,7 @@ func plain(s string) string {
 func inline(s string) string { return strings.ReplaceAll(plain(s), "\n", " ") }
 
 func (m *model) restore(history []provider.Message) {
+	commands := make(map[string]string)
 	for _, msg := range history {
 		switch msg.Role {
 		case "user":
@@ -55,11 +56,15 @@ func (m *model) restore(history []provider.Message) {
 			for _, call := range msg.Calls {
 				var args struct{ Command string }
 				if json.Unmarshal([]byte(call.Arguments), &args) == nil {
-					m.command(args.Command)
+					commands[call.ID] = args.Command
 				}
 			}
 		case "tool":
-			m.result(msg.Content)
+			if cmd, ok := commands[msg.CallID]; ok {
+				m.command(cmd)
+				delete(commands, msg.CallID)
+			}
+			m.result(msg.Content, msg.ToolDuration)
 		}
 	}
 }
@@ -68,6 +73,7 @@ type entry struct {
 	text  string
 	kind  string
 	lines []string
+	tool  *toolView
 }
 
 func (m *model) userMessage(text string) {
@@ -130,58 +136,28 @@ func card(label, body string) string {
 	return style.Render(inline(label)) + "\n" + body
 }
 
+func diffStyle(line string, base lipgloss.Style) lipgloss.Style {
+	switch {
+	case strings.HasPrefix(line, "diff --git "), strings.HasPrefix(line, "+++ "), strings.HasPrefix(line, "--- "):
+		return base.Bold(true)
+	case strings.HasPrefix(line, "@@"):
+		return base.Inherit(hunk)
+	case strings.HasPrefix(line, "+"):
+		return base.Inherit(added)
+	case strings.HasPrefix(line, "-"):
+		return base.Inherit(failure)
+	case strings.HasPrefix(line, "index "):
+		return base.Inherit(muted)
+	}
+	return base
+}
+
 func highlightDiff(text string) string {
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
-		switch {
-		case strings.HasPrefix(line, "diff --git "), strings.HasPrefix(line, "+++ "), strings.HasPrefix(line, "--- "):
-			lines[i] = strong.Render(line)
-		case strings.HasPrefix(line, "@@"):
-			lines[i] = hunk.Render(line)
-		case strings.HasPrefix(line, "+"):
-			lines[i] = added.Render(line)
-		case strings.HasPrefix(line, "-"):
-			lines[i] = failure.Render(line)
-		case strings.HasPrefix(line, "index "):
-			lines[i] = muted.Render(line)
-		}
+		lines[i] = diffStyle(line, lipgloss.NewStyle()).Render(line)
 	}
 	return strings.Join(lines, "\n")
-}
-
-func (m *model) command(cmd string) {
-	m.entries = append(m.entries, entry{text: amber.Render("$ " + ansi.Truncate(inline(cmd), 220, "…")), kind: "command"})
-}
-
-func (m *model) result(s string) {
-	lines := strings.Split(strings.TrimSpace(plain(s)), "\n")
-	status := ansi.Truncate(lines[len(lines)-1], 120, "…")
-	lines = lines[:len(lines)-1]
-	ok := strings.HasPrefix(status, "[exit 0]")
-	result := failure.Render("✗ " + status)
-	if ok {
-		result = added.Render("✓ " + status)
-	}
-	switch {
-	case len(lines) > 0 && strings.HasPrefix(lines[0], "diff --git "):
-		preview := highlightDiff(strings.Join(lines[:min(len(lines), 18)], "\n"))
-		if len(lines) > 18 {
-			preview += "\n" + muted.Render("…  /diff for tracked changes")
-		}
-		result += "\n" + preview
-	case !ok && len(lines) > 0:
-		for _, line := range lines[max(0, len(lines)-3):] {
-			result += "\n" + muted.Render(ansi.Truncate(line, 180, "…"))
-		}
-	}
-	// Keep the status attached to its command even when restoring history.
-	if n := len(m.entries); n > 0 && m.entries[n-1].kind == "command" {
-		e := &m.entries[n-1]
-		e.text += "\n" + result
-		e.kind, e.lines = "", nil
-	} else {
-		m.entries = append(m.entries, entry{text: result})
-	}
 }
 
 func (m *model) finishSummary() {
@@ -246,7 +222,11 @@ func (m *model) refresh(follow bool) {
 	for i := range m.entries {
 		e := &m.entries[i]
 		if e.lines == nil {
-			e.lines = e.render(m.width)
+			if e.tool != nil {
+				e.lines = e.tool.render(m.width, m.expandTools)
+			} else {
+				e.lines = e.render(m.width)
+			}
 		}
 		appendRows(e.lines)
 	}

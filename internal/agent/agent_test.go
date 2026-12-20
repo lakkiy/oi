@@ -58,6 +58,9 @@ func TestToolLoopAndContext(t *testing.T) {
 					t.Errorf("missing %q", v)
 				}
 			}
+			if strings.Contains(body, "tool_duration_ns") {
+				t.Error("sent local timing metadata to provider")
+			}
 			if strings.Contains(body, "original task") {
 				t.Error("did not apply transcript edit")
 			}
@@ -75,13 +78,21 @@ func TestToolLoopAndContext(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	out, err := a.Run(t.Context(), "original task", nil)
+	var result Event
+	out, err := a.Run(t.Context(), "original task", func(e Event) {
+		if e.Kind == "result" {
+			result = e
+		}
+	})
 	if err != nil || out != "done" {
 		t.Fatal(out, err)
 	}
 	msgs, err := a.Store.History(a.ID)
 	if err != nil || len(msgs) != 4 || msgs[0].Content != "original task" || msgs[2].CallID != "one" {
 		t.Fatal(msgs, err)
+	}
+	if result.ToolDuration <= 0 || result.ToolDuration != msgs[2].ToolDuration || result.Text != msgs[2].Content {
+		t.Fatal("missing or inconsistent tool result timing")
 	}
 	path := filepath.Join(a.Dir, "sessions", a.ID, "transcript.json")
 	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {

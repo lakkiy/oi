@@ -45,7 +45,7 @@ func TestStream(t *testing.T) {
 			emit(agent.Event{Kind: "warning", Text: "Invalid transcript"})
 			emit(agent.Event{Kind: "delta", Text: "Looking…"})
 			emit(agent.Event{Kind: "tool", Text: "ls -la"})
-			emit(agent.Event{Kind: "result", Text: "sensitive file contents\n[exit 0]"})
+			emit(agent.Event{Kind: "result", Text: "README.md\n[exit 0]"})
 			for range 300 {
 				emit(agent.Event{Kind: "delta", Text: "文"})
 			}
@@ -62,12 +62,12 @@ func TestStream(t *testing.T) {
 		_, cmd = model.Update(cmd())
 	}
 	text := ansi.Strip(model.log.GetContent())
-	for _, want := range []string{"你好", "world", "Invalid transcript", "Looking…", "$ ls -la", "exit 0"} {
+	for _, want := range []string{"你好", "world", "Invalid transcript", "Looking…", "$ ls -la", "README.md", "exit 0"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in %q", want, text)
 		}
 	}
-	if strings.Count(text, "文") != 300 || strings.Contains(text, "sensitive") || model.totals() != "17 in · 10 cached · 300 out" || model.cancel != nil {
+	if strings.Count(text, "文") != 300 || model.totals() != "17 in · 10 cached · 300 out" || model.cancel != nil {
 		t.Fatalf("%s\n%s", text, model.totals())
 	}
 	if !model.log.AtBottom() {

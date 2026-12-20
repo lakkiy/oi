@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/lakkiy/oi/internal/config"
 	"github.com/lakkiy/oi/internal/provider"
@@ -167,9 +168,9 @@ func (a *Agent) turn(ctx context.Context, text string, resumeCount int, emit fun
 				return "", err
 			}
 			for _, call := range calls {
-				out := runTool(ctx, bash, a.Config.Bash, call, emit)
-				batch = append(batch, provider.Message{Role: "tool", Content: out, CallID: call.ID})
-				emit(Event{Kind: "result", Text: out})
+				result := runTool(ctx, bash, a.Config.Bash, call, emit)
+				batch = append(batch, result)
+				emit(Event{Kind: "result", Text: result.Content, ToolDuration: result.ToolDuration})
 			}
 			if edited, e := readSnapshot(path, s.Count); e == nil && edited.Count == s.Count {
 				s = edited
@@ -194,27 +195,35 @@ func (a *Agent) turn(ctx context.Context, text string, resumeCount int, emit fun
 	return "", fmt.Errorf("reached max_steps (%d)", a.Config.MaxSteps)
 }
 
-func runTool(ctx context.Context, bash tool.Bash, enabled bool, call provider.Call, emit func(Event)) string {
+func runTool(ctx context.Context, bash tool.Bash, enabled bool, call provider.Call, emit func(Event)) provider.Message {
+	result := provider.Message{Role: "tool", CallID: call.ID}
 	if !enabled || call.Name != "bash" {
-		return "Tool unavailable"
+		result.Content = "Tool unavailable"
+		return result
 	}
 	args := struct {
 		Command string `json:"command"`
 		Timeout int    `json:"timeout_s"`
 	}{Timeout: 120}
 	if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
-		return "Invalid bash arguments"
+		result.Content = "Invalid bash arguments"
+		return result
 	}
 	if ctx.Err() != nil {
-		return "Cancelled"
+		result.Content = "Cancelled"
+		return result
 	}
 	emit(Event{Kind: "tool", Text: args.Command})
+	start := time.Now()
 	out, err := bash.Run(ctx, args.Command, args.Timeout)
-	if errors.Is(err, context.Canceled) {
-		return "Cancelled"
+	result.ToolDuration = time.Since(start)
+	switch {
+	case errors.Is(err, context.Canceled):
+		result.Content = "Cancelled"
+	case err != nil:
+		result.Content = "bash: " + err.Error()
+	default:
+		result.Content = out
 	}
-	if err != nil {
-		return "bash: " + err.Error()
-	}
-	return out
+	return result
 }
