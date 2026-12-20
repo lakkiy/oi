@@ -132,6 +132,10 @@ func TestCommandsAndGoal(t *testing.T) {
 	if !strings.Contains(m.View().Content, "/skill:commit") {
 		t.Fatal(m.menu())
 	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.input.Value() != "/skill:commit " || sent != "" {
+		t.Fatal("expected a completed skill ready for arguments", m.input.Value())
+	}
 	for _, item := range m.editor.matches("/") {
 		if item.name == "/exit" {
 			t.Fatal("duplicate exit")

@@ -161,7 +161,7 @@ func (m *model) edit(k tea.KeyPressMsg) tea.Cmd {
 				}
 				return m.openChoices(cmd)
 			}
-			if (cmd == "/goal" || cmd == "/name") && tab {
+			if tab && (cmd == "/goal" || cmd == "/name" || strings.HasPrefix(cmd, "/skill:")) {
 				cmd += " "
 			}
 			m.input.SetValue(cmd)
