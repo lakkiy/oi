@@ -94,11 +94,11 @@ func (e entry) render(width int) []string {
 		pad := style.Render(strings.Repeat(" ", width))
 		return append(append([]string{pad}, rows...), pad)
 	case "assistant":
-		return append([]string{accent.Render("oi")}, markdown(e.text, width)...)
+		return markdown(e.text, width)
 	case "comment":
-		rows := wrap(e.text, max(1, width-3))
+		rows := wrap(e.text, width)
 		for i, line := range rows {
-			rows[i] = comment.Render("// " + line)
+			rows[i] = comment.Render(line)
 		}
 		return rows
 	default:
@@ -287,10 +287,11 @@ func modelLabel(name string) string {
 	if err != nil {
 		return inline(name)
 	}
-	if spec.Effort == "" {
-		return spec.Model
+	label := "(" + spec.Provider + ") " + spec.Model
+	if spec.Effort != "" {
+		label += " • " + spec.Effort
 	}
-	return spec.Model + " • " + spec.Effort
+	return label
 }
 
 func (m *model) footer() string {
@@ -316,12 +317,12 @@ func (m *model) footer() string {
 	}
 	// The footer must stay one row tall as counts change or Git responds.
 	// Prefer the usage and project on narrow displays.
-	right := thinking.Render(modelLabel(m.cfg.Model))
-	gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right)
-	if right != "" && gap >= 2 {
-		return left + strings.Repeat(" ", gap) + right
+	room := m.width - ansi.StringWidth(left)
+	if room < 14 || m.cfg.Model == "" {
+		return ansi.Truncate(left, m.width, "…")
 	}
-	return ansi.Truncate(left, m.width, "…")
+	right := thinking.Render(ansi.Truncate(modelLabel(m.cfg.Model), room-2, "…"))
+	return left + strings.Repeat(" ", room-ansi.StringWidth(right)) + right
 }
 
 func (m *model) menu() []string {
@@ -334,17 +335,15 @@ func (m *model) menu() []string {
 }
 
 func (m *model) layout(follow bool) {
-	height := m.height - m.input.Height() - 2 - len(m.menu())
-	if m.height >= 8 {
-		height--
-	}
+	// Reserve the separator, a blank row below the draft and the footer.
+	height := m.height - m.input.Height() - 3 - len(m.menu())
 	m.log.SetHeight(max(1, height))
 	if follow || m.log.PastBottom() {
 		m.log.GotoBottom()
 	}
 }
 
-func (m *model) status() string {
+func (m *model) separator() string {
 	var parts []string
 	if m.cancel != nil {
 		elapsed := time.Since(m.started)
@@ -358,7 +357,12 @@ func (m *model) status() string {
 	if !m.log.AtBottom() {
 		parts = append(parts, muted.Render("M-> follow"))
 	}
-	return ansi.Truncate(strings.Join(parts, "   "), m.width, "…")
+	if len(parts) == 0 {
+		return rule.Render(strings.Repeat("─", m.width))
+	}
+	label := ansi.Truncate(strings.Join(parts, "   "), m.width-6, "…")
+	tail := m.width - 4 - ansi.StringWidth(label)
+	return rule.Render("──") + " " + label + " " + rule.Render(strings.Repeat("─", tail))
 }
 
 func screen(content string) tea.View {
@@ -372,28 +376,25 @@ func (m *model) View() tea.View {
 		return screen(ansi.Truncate("oi · Resize terminal", m.width, ""))
 	}
 	rows := []string{m.log.View()}
-	if m.height >= 8 {
-		rows = append(rows, m.status())
-	}
 	rows = append(rows, m.menu()...)
-	rows = append(rows, rule.Render(strings.Repeat("─", m.width)))
+	rows = append(rows, m.separator())
 	if m.login != nil {
 		field := m.login.field
 		field.SetWidth(m.width - 3)
-		rows = append(rows, field.View(), m.loginPrompt())
+		rows = append(rows, field.View(), "", m.loginPrompt())
 		v := screen(strings.Join(rows, "\n"))
 		v.Cursor = field.Cursor()
 		if v.Cursor != nil {
-			v.Cursor.Y = m.height - 2
+			v.Cursor.Y = m.height - 3
 		}
 		return v
 	}
-	rows = append(rows, m.input.View(), m.footer())
+	rows = append(rows, m.input.View(), "", m.footer())
 	v := screen(strings.Join(rows, "\n"))
 	v.MouseMode = tea.MouseModeCellMotion
 	v.Cursor = m.input.Cursor()
 	if v.Cursor != nil {
-		v.Cursor.Y += m.height - 1 - m.input.Height()
+		v.Cursor.Y += m.height - 2 - m.input.Height()
 	}
 	return v
 }

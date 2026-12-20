@@ -45,7 +45,7 @@ func TestPaintBeforeCompletion(t *testing.T) {
 		_, cmd = m.Update(cmd())
 	}
 	v := ansi.Strip(m.View().Content)
-	if cmd == nil || !strings.Contains(v, "// Checking files") || !strings.Contains(v, "first part") ||
+	if cmd == nil || !strings.Contains(v, "Checking files") || strings.Contains(v, "//") || !strings.Contains(v, "first part") ||
 		!strings.Contains(v, "Writing") || strings.Contains(v, "second part") {
 		t.Fatal(v)
 	}
@@ -76,7 +76,7 @@ func TestToolAndDiffColors(t *testing.T) {
 	m.note("oi", "```diff\n"+diff+"\n```")
 	m.refresh(true)
 	v := m.log.GetContent()
-	for _, item := range []string{band.Render(" hello" + strings.Repeat(" ", m.width-6)), accent.Render("oi"), amber.Render("$ git diff"), added.Render("✓ [exit 0]"), failure.Render("✗ [exit 1]"), "problem"} {
+	for _, item := range []string{band.Render(" hello" + strings.Repeat(" ", m.width-6)), "world", amber.Render("$ git diff"), added.Render("✓ [exit 0]"), failure.Render("✗ [exit 1]"), "problem"} {
 		if !strings.Contains(v, item) {
 			t.Fatalf("missing style for %q in %q", item, v)
 		}
@@ -189,7 +189,7 @@ func TestWideGraphemeAndScroll(t *testing.T) {
 	for _, w := range []int{20, 41, 60, 119} {
 		m.resize(w, 15)
 		text := ansi.Strip(m.log.GetContent())
-		if strings.ReplaceAll(text, "\n", "") != "oi"+body {
+		if strings.ReplaceAll(text, "\n", "") != body {
 			t.Fatal("lost a character when wrapping")
 		}
 		for _, row := range strings.Split(text, "\n") {
@@ -237,35 +237,35 @@ func TestRealCursorAndSeparator(t *testing.T) {
 		if v.Cursor == nil || v.Cursor.X != x || v.Cursor.Y != y {
 			t.Fatalf("cursor %v want (%d,%d)\n%s", v.Cursor, x, y, strings.Join(rows, "\n"))
 		}
-		if rows[m.height-m.input.Height()-2] != strings.Repeat("─", m.width) ||
-			strings.Count(v.Content, "─") != m.width || strings.ContainsAny(v.Content, "╭╮╰╯") {
+		if rows[m.height-m.input.Height()-3] != strings.Repeat("─", m.width) ||
+			strings.TrimSpace(rows[m.height-2]) != "" || strings.Count(v.Content, "─") != m.width || strings.ContainsAny(v.Content, "╭╮╰╯") {
 			t.Fatal("expected one full width rule", rows)
 		}
 	}
-	check(2, 10)
+	check(2, 9)
 	if got := strings.TrimSpace(ansi.Strip(m.input.View())); got != "›" {
 		t.Fatalf("empty input %q", got)
 	}
 	m.Update(tea.PasteMsg{Content: "你好a"})
-	check(7, 10)
+	check(7, 9)
 	m.Update(ctrl('b'))
-	check(6, 10)
+	check(6, 9)
 	m.Update(ctrl('j'))
-	check(2, 10)
-	m.Update(ctrl('p'))
 	check(2, 9)
+	m.Update(ctrl('p'))
+	check(2, 8)
 	m.input.Reset()
 	m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
-	check(3, 10)
+	check(3, 9)
 	m.Update(ctrl('n'))
-	check(3, 10)
+	check(3, 9)
 	m.Update(ctrl('g'))
-	check(3, 10)
+	check(3, 9)
 	m.input.Reset()
 	m.Update(tea.PasteMsg{Content: strings.Repeat("行\n", 8) + "尾"})
-	check(4, 10)
-	m.Update(ctrl('p'))
 	check(4, 9)
+	m.Update(ctrl('p'))
+	check(4, 8)
 }
 
 func TestCursorAtWideCharacterWrap(t *testing.T) {
@@ -279,9 +279,9 @@ func TestCursorAtWideCharacterWrap(t *testing.T) {
 				m.Update(tea.KeyPressMsg{Code: '中', Text: "中"})
 				v := m.View()
 				lines := strings.Split(ansi.Strip(v.Content), "\n")
-				line := strings.TrimRight(lines[m.height-2], " ")
+				line := strings.TrimRight(lines[m.height-3], " ")
 				want := max(2, ansi.StringWidth(line))
-				if v.Cursor == nil || v.Cursor.Y != m.height-2 || v.Cursor.X != want || v.Cursor.X >= w {
+				if v.Cursor == nil || v.Cursor.Y != m.height-3 || v.Cursor.X != want || v.Cursor.X >= w {
 					t.Fatalf("width=%d cursor=%v want x=%d\n%s", w, v.Cursor, want, ansi.Strip(v.Content))
 				}
 			}
@@ -332,7 +332,7 @@ func TestHistoryBandsAndComments(t *testing.T) {
 			}
 		}
 		for _, row := range strings.Split(notes, "\n") {
-			if ansi.StringWidth(row) > w || !strings.HasPrefix(ansi.Strip(row), "// ") {
+			if ansi.StringWidth(row) > w || strings.HasPrefix(ansi.Strip(row), "// ") || row != comment.Render(ansi.Strip(row)) {
 				t.Fatal(row)
 			}
 		}
@@ -350,14 +350,14 @@ func TestFooterModelAndWindow(t *testing.T) {
 		Model: "mygrok/grok-4.7-build-fast:high", Window: func(string) int { return 500000 },
 	})
 	got := ansi.Strip(m.footer())
-	if !strings.HasPrefix(got, "↑0 ↓0 CH0% 0.0%/500k") || !strings.HasSuffix(got, "grok-4.7-build-fast • high") ||
+	if !strings.HasPrefix(got, "↑0 ↓0 CH0% 0.0%/500k") || !strings.HasSuffix(got, "(mygrok) grok-4.7-build-fast • high") ||
 		strings.Contains(got, "mygrok/") || strings.Contains(got, "ctx") {
 		t.Fatal(got)
 	}
 	for name, want := range map[string]string{
-		"demo/team/model:free": "team/model:free",
-		"demo/qwen:8b:high":    "qwen:8b • high",
-		"demo/model":           "model",
+		"demo/team/model:free": "(demo) team/model:free",
+		"demo/qwen:8b:high":    "(demo) qwen:8b • high",
+		"demo/model":           "(demo) model",
 	} {
 		if got := modelLabel(name); got != want {
 			t.Errorf("modelLabel(%q) = %q, want %q", name, got, want)
@@ -379,5 +379,39 @@ func TestErrorBand(t *testing.T) {
 		if !strings.Contains(ansi.Strip(rows[1]), "Error") || strings.TrimSpace(ansi.Strip(rows[0]+rows[len(rows)-1])) != "" {
 			t.Fatal(rows)
 		}
+	}
+}
+
+func TestActivityInSeparator(t *testing.T) {
+	m := newModel(t.Context(), Config{})
+	m.cancel = func() {}
+	m.started = time.Now()
+	m.activity = "Thinking"
+	m.cfg.Goal.Text = strings.Repeat("中文", 30)
+	m.input.SetValue("draft")
+	for _, w := range []int{10, 36, 88} {
+		m.resize(w, 12)
+		rows := strings.Split(ansi.Strip(m.View().Content), "\n")
+		line := rows[8]
+		if len(rows) != 12 || ansi.StringWidth(line) != w || !strings.HasPrefix(line, "── ") || !strings.HasSuffix(line, "──") ||
+			w >= 36 && !strings.Contains(line, "Thinking") || !strings.Contains(rows[9], "draft") || strings.TrimSpace(rows[10]) != "" {
+			t.Fatalf("%d: %q", w, rows)
+		}
+	}
+}
+
+func TestUnlabelledReply(t *testing.T) {
+	m := newModel(t.Context(), Config{})
+	m.summary.WriteString("Reading")
+	m.reply.WriteString("Answer")
+	m.refresh(true)
+	live := m.log.GetContent()
+	if live != comment.Render("Reading")+"\n\nAnswer" {
+		t.Fatalf("unexpected live content %q", live)
+	}
+	m.finishReply()
+	m.refresh(true)
+	if m.log.GetContent() != live {
+		t.Fatal("changed formatting after stream")
 	}
 }

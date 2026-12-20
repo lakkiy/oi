@@ -8,17 +8,18 @@ Exiting the UI closes the agent.
 One rule separates the conversation from the draft. The editor leaves
 the input empty after the prompt and positions the terminal cursor at the
 insertion point so input methods can anchor their candidate window there.
-Suggestions open above the rule. Sent messages have a shaded background. Errors and their recovery hints
-share a red background that spans the terminal.
-Assistant text streams as it arrives. Public reasoning summaries appear
-as muted `//` comments when the provider supplies them. Tool calls show
+Activity and elapsed time appear inside the rule. Suggestions open above
+it. Sent messages have a shaded background. Errors and their recovery
+hints share a red background that spans the terminal.
+Assistant text streams without a speaker label. Public reasoning summaries
+appear in muted italics when the provider supplies them. Tool calls show
 the command and its outcome. Review [Bash permissions](tools.md#privileges)
 before working in an unfamiliar project.
 
-The status line below the draft always occupies one row. For example,
+A blank row separates the draft from the one-line status bar. For example,
 
 ```text
-↑29k ↓13k CH99% 4.0%/1M   oi (master)                     model • high
+↑29k ↓13k CH99% 4.0%/1M   oi (master)             (proxy) model • high
 ```
 
 - `↑` and `↓` show total input and output tokens for the session.
@@ -27,7 +28,7 @@ The status line below the draft always occupies one row. For example,
 - `4.0%/1M` means the most recent request used 4% of a million-token
   [context window](configuration.md#context-and-reasoning-in-the-tui).
   An unknown window shows the latest input count with `/?`, for example `40k/?`.
-- The project and branch follow the counters. The model and effort appear
+- The project and branch follow the counters. The provider, model and effort appear
   at the right when there is room. Use `/usage` for exact counts and
   `/model` to check the active connection and model.
 

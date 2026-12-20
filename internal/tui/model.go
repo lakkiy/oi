@@ -368,7 +368,7 @@ func (m *model) submit() tea.Cmd {
 		m.cfg.Usage = provider.Usage{}
 		m.cfg.SessionID, m.cfg.ContextInput = "", 0
 		m.retryable, m.lastPrompt = false, ""
-		m.note("New session", m.cfg.Model)
+		m.note("New session", modelLabel(m.cfg.Model))
 	case "/diff":
 		m.diffGeneration++
 		gen, ctx, dir := m.diffGeneration, m.ctx, m.cfg.Workspace
