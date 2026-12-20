@@ -73,8 +73,8 @@ func TestRestoreToolPairs(t *testing.T) {
 		{Role: "tool", CallID: "b", Content: "last error\n[timeout after 5s]"},
 	}})
 	blocks := strings.Split(ansi.Strip(m.log.GetContent()), "\n\n")
-	if len(blocks) != 2 || !strings.Contains(blocks[0], "$ first") || !strings.Contains(blocks[0], "first result") ||
-		!strings.Contains(blocks[0], "✓ [exit 0] · 1.5s") || !strings.Contains(blocks[1], "$ second") ||
+	if len(blocks) != 2 || !strings.Contains(blocks[0], " first") || !strings.Contains(blocks[0], "first result") ||
+		!strings.Contains(blocks[0], "✓ [exit 0] · 1.5s") || !strings.Contains(blocks[1], " second") ||
 		!strings.Contains(blocks[1], "last error") || !strings.Contains(blocks[1], "✗ [timeout after 5s]") ||
 		strings.Contains(blocks[1], " · ") {
 		t.Fatal(blocks)
@@ -91,8 +91,32 @@ func TestToolScrollAnchor(t *testing.T) {
 	m.log.SetYOffset(len(m.entries[0].lines) + 1)
 	for range 2 {
 		m.Update(ctrl('o'))
-		if !strings.HasPrefix(ansi.Strip(m.log.View()), "Anchor") {
+		if !strings.HasPrefix(ansi.Strip(m.log.View()), " Anchor") {
 			t.Fatal("lost scroll position", m.log.YOffset())
+		}
+	}
+}
+
+func TestToolSpacing(t *testing.T) {
+	tool := toolView{command: "echo $HOME"}
+	for _, tc := range []struct{ output, status, want string }{
+		{"", "", "\n echo $HOME\n"},
+		{"", "[exit 0]", "\n echo $HOME\n\n ✓ [exit 0]\n"},
+		{"home", "[exit 0]", "\n echo $HOME\n\n home\n\n ✓ [exit 0]\n"},
+		{"problem", "[exit 1]", "\n echo $HOME\n\n problem\n\n ✗ [exit 1]\n"},
+	} {
+		tool.output, tool.status = tc.output, tc.status
+		for _, expanded := range []bool{false, true} {
+			rows := tool.render(40, expanded)
+			for i, row := range rows {
+				if ansi.StringWidth(row) != 40 || !strings.Contains(row, "48;2;") {
+					t.Fatalf("missing full-width background %q", row)
+				}
+				rows[i] = strings.TrimRight(ansi.Strip(row), " ")
+			}
+			if got := strings.Join(rows, "\n"); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
 		}
 	}
 }

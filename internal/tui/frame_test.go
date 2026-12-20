@@ -76,12 +76,12 @@ func TestToolAndDiffColors(t *testing.T) {
 	m.note("oi", "```diff\n"+diff+"\n```")
 	m.refresh(true)
 	v := m.log.GetContent()
-	for _, item := range []string{band.Render(" hello" + strings.Repeat(" ", m.width-6)), "world", "$ git diff", "✓ [exit 0] · 87ms", "✗ [exit 1] · 2.3s", "problem"} {
+	for _, item := range []string{band.Render(" hello" + strings.Repeat(" ", m.width-6)), "world", " git diff", "✓ [exit 0] · 87ms", "✗ [exit 1] · 2.3s", "problem"} {
 		if !strings.Contains(v, item) {
 			t.Fatalf("missing %q in %q", item, v)
 		}
 	}
-	if strings.Count(v, "48;2;21;44;35") != 6 || strings.Count(v, "48;2;57;30;35") != 3 || strings.Contains(v, "inject") {
+	if strings.Count(v, "48;2;21;44;35") != 10 || strings.Count(v, "48;2;57;30;35") != 7 || strings.Contains(v, "inject") {
 		t.Fatalf("unexpected tool backgrounds or unsafe output: %q", v)
 	}
 	for text, color := range map[string]string{"+new": "38;5;77", "-old": "38;5;203", "@@ -1 +1 @@": "38;5;38"} {
@@ -199,7 +199,7 @@ func TestWideGraphemeAndScroll(t *testing.T) {
 	for _, w := range []int{20, 41, 60, 119} {
 		m.resize(w, 15)
 		text := ansi.Strip(m.log.GetContent())
-		if strings.ReplaceAll(text, "\n", "") != body {
+		if strings.ReplaceAll(strings.TrimPrefix(text, " "), "\n ", "") != body+"\n" {
 			t.Fatal("lost a character when wrapping")
 		}
 		for _, row := range strings.Split(text, "\n") {
@@ -342,7 +342,8 @@ func TestHistoryBandsAndComments(t *testing.T) {
 			}
 		}
 		for _, row := range strings.Split(notes, "\n") {
-			if ansi.StringWidth(row) > w || strings.HasPrefix(ansi.Strip(row), "// ") || row != comment.Render(ansi.Strip(row)) {
+			text := strings.TrimPrefix(ansi.Strip(row), " ")
+			if ansi.StringWidth(row) > w || strings.HasPrefix(text, "// ") || row != " "+comment.Render(text) {
 				t.Fatal(row)
 			}
 		}
@@ -416,7 +417,7 @@ func TestUnlabelledReply(t *testing.T) {
 	m.reply.WriteString("Answer")
 	m.refresh(true)
 	live := m.log.GetContent()
-	if live != comment.Render("Reading")+"\n\nAnswer" {
+	if live != " "+comment.Render("Reading")+"\n\n Answer\n" {
 		t.Fatalf("unexpected live content %q", live)
 	}
 	m.finishReply()
@@ -443,5 +444,45 @@ func TestTokenSpeed(t *testing.T) {
 	}
 	if err := m.switchModel("/thinking", "low"); err != nil || strings.Contains(m.totals(), "tok/s") {
 		t.Fatal(err, m.totals())
+	}
+}
+
+func TestReplyBlockSpacing(t *testing.T) {
+	const body = "项目\n## 用法\n\n\n正文\n~~~sh\nls\n\npwd\n~~~\n| 名字 | 说明 |\n|---|---|\n| 示例 | Hello |\n结束"
+	m := newModel(t.Context(), Config{})
+	m.reply.WriteString(body)
+	for _, width := range []int{24, 64} {
+		m.resize(width, 30)
+		live := ansi.Strip(m.log.GetContent())
+		if !strings.HasPrefix(live, " 项目\n\n 用法\n\n 正文\n\n sh\n ls\n\n pwd\n\n ┌") ||
+			!strings.HasSuffix(live, "┘\n\n 结束\n") {
+			t.Fatal(live)
+		}
+		var tableWidth int
+		for line := range strings.SplitSeq(live, "\n") {
+			if line != "" && (!strings.HasPrefix(line, " ") || ansi.StringWidth(line) > width-1) {
+				t.Fatal(line)
+			}
+			if strings.HasPrefix(line, " ┌") {
+				tableWidth = ansi.StringWidth(line)
+			}
+			if tableWidth > 0 && ansi.StringWidth(line) != tableWidth {
+				t.Fatal("misaligned table", line)
+			}
+			if strings.HasPrefix(line, " └") {
+				tableWidth = 0
+			}
+		}
+	}
+	live := m.log.GetContent()
+	m.finishReply()
+	m.refresh(true)
+	if live != m.log.GetContent() {
+		t.Fatal("spacing changed after streaming")
+	}
+	m.userMessage("next")
+	m.refresh(true)
+	if !strings.Contains(ansi.Strip(m.log.GetContent()), " 结束\n\n ") {
+		t.Fatal("wrong gap after reply")
 	}
 }

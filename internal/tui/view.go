@@ -99,12 +99,22 @@ func (e entry) render(width int) []string {
 		}
 		pad := style.Render(strings.Repeat(" ", width))
 		return append(append([]string{pad}, rows...), pad)
-	case "assistant":
-		return markdown(e.text, width)
-	case "comment":
-		rows := wrap(e.text, width)
+	case "assistant", "comment":
+		w := max(1, width-2)
+		var rows []string
+		if e.kind == "assistant" {
+			rows = markdown(e.text, w)
+		} else {
+			rows = wrap(e.text, w)
+		}
 		for i, line := range rows {
-			rows[i] = comment.Render(line)
+			if line == "" {
+				continue
+			}
+			if e.kind == "comment" {
+				line = comment.Render(line)
+			}
+			rows[i] = " " + line
 		}
 		return rows
 	default:
@@ -213,7 +223,12 @@ func wrap(text string, width int) []string {
 
 func (m *model) refresh(follow bool) {
 	var rows []string
-	appendRows := func(lines []string) {
+	lastKind := ""
+	appendRows := func(kind string, lines []string) {
+		if len(lines) == 0 {
+			return
+		}
+		lastKind = kind
 		if len(rows) > 0 {
 			rows = append(rows, "")
 		}
@@ -228,13 +243,20 @@ func (m *model) refresh(follow bool) {
 				e.lines = e.render(m.width)
 			}
 		}
-		appendRows(e.lines)
+		appendRows(e.kind, e.lines)
 	}
 	if m.summary.Len() > 0 {
-		appendRows(summaryEntry(m.summary.String()).render(m.width))
+		summary := summaryEntry(m.summary.String())
+		appendRows(summary.kind, summary.render(m.width))
 	}
 	if m.reply.Len() > 0 {
-		appendRows(entry{kind: "assistant", text: plain(m.reply.String())}.render(m.width))
+		reply := entry{kind: "assistant", text: plain(m.reply.String())}
+		appendRows(reply.kind, reply.render(m.width))
+	}
+	// Keep the final text off the rule without doubling the gap when
+	// another message arrives.
+	if lastKind == "assistant" && rows[len(rows)-1] != "" {
+		rows = append(rows, "")
 	}
 	m.log.SetContentLines(rows)
 	m.layout(follow)

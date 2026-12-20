@@ -39,30 +39,33 @@ func (m *model) result(text string, elapsed time.Duration) {
 func (t *toolView) render(width int, expanded bool) []string {
 	w := max(1, width-2)
 	var rows []string
-	command := wrap("$ "+t.command, w)
+	command := wrap(t.command, w)
 	long := len(command) > 2
 	if long && !expanded {
 		command = []string{command[0], ansi.Truncate(command[1]+"…", w, "…")}
 	}
-	if t.status == "" {
-		for _, line := range command {
-			rows = append(rows, amber.Render(" "+line))
-		}
-		return rows
-	}
 	color, bg, mark := failure, lipgloss.Color("#391e23"), "✗ "
-	if strings.HasPrefix(t.status, "[exit 0]") {
+	switch {
+	case t.status == "":
+		bg = lipgloss.Color("#282a30")
+	case strings.HasPrefix(t.status, "[exit 0]"):
 		color, bg, mark = added, lipgloss.Color("#152c23"), "✓ "
 	}
 	base := lipgloss.NewStyle().Background(bg)
 	label := color.Background(bg)
+	output := base.Foreground(lipgloss.Color("250"))
 	row := func(style lipgloss.Style, line string) {
 		rows = append(rows, style.Render(" "+line+strings.Repeat(" ", max(0, width-1-ansi.StringWidth(line)))))
 	}
+	row(base, "")
 	if t.command != "" {
 		for _, line := range command {
-			row(label.Bold(true), line)
+			row(base.Bold(true).Foreground(lipgloss.Color("254")), line)
 		}
+		row(base, "")
+	}
+	if t.status == "" {
+		return rows
 	}
 
 	const edge = 3
@@ -78,12 +81,13 @@ func (t *toolView) render(width int, expanded bool) []string {
 			}
 		}
 		for _, line := range lines {
-			style := base
+			style := output
 			if diff {
 				style = diffStyle(line, base)
 			}
 			row(style, line)
 		}
+		row(base, "")
 	}
 	status := mark + t.status
 	if t.elapsed > 0 {
@@ -103,6 +107,7 @@ func (t *toolView) render(width int, expanded bool) []string {
 	for _, line := range wrap(status, w) {
 		row(label, line)
 	}
+	row(base, "")
 	return rows
 }
 

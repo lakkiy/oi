@@ -29,6 +29,15 @@ func inlineMarkdown(s string) string {
 func markdown(text string, width int) []string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	var rows []string
+	// Defer block spacing until content follows. A Markdown blank line
+	// and a block boundary then produce just one gap, even while streaming.
+	gap := false
+	begin := func(block bool) {
+		if (gap || block) && len(rows) > 0 && rows[len(rows)-1] != "" {
+			rows = append(rows, "")
+		}
+		gap = false
+	}
 	fence, lang := "", ""
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
@@ -36,6 +45,7 @@ func markdown(text string, width int) []string {
 		if fence != "" {
 			if strings.HasPrefix(trimmed, fence) {
 				fence = ""
+				gap = true
 				continue
 			}
 			if lang == "diff" || lang == "patch" {
@@ -46,7 +56,12 @@ func markdown(text string, width int) []string {
 			rows = append(rows, wrap(line, width)...)
 			continue
 		}
+		if trimmed == "" {
+			gap = true
+			continue
+		}
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			begin(true)
 			fence, lang = trimmed[:3], strings.TrimSpace(trimmed[3:])
 			if lang != "" {
 				rows = append(rows, muted.Render(ansi.Truncate(lang, width, "…")))
@@ -55,15 +70,20 @@ func markdown(text string, width int) []string {
 		}
 		if strings.Contains(line, "|") && i+1 < len(lines) && strings.Contains(lines[i+1], "|") {
 			if table, n := renderTable(lines[i:], width); n > 0 {
+				begin(true)
 				rows = append(rows, table...)
+				gap = true
 				i += n - 1
 				continue
 			}
 		}
 		title := strings.TrimLeft(line, "#")
+		heading := len(title) < len(line) && strings.HasPrefix(title, " ")
+		begin(heading)
 		switch {
-		case len(title) < len(line) && strings.HasPrefix(title, " "):
-			line = accent.Render(ansi.Strip(inlineMarkdown(strings.TrimSpace(title))))
+		case heading:
+			gap = true
+			line = amber.Bold(true).Render(ansi.Strip(inlineMarkdown(strings.TrimSpace(title))))
 		case strings.HasPrefix(line, "> "):
 			line = comment.Render("│ " + line[2:])
 		default:
@@ -135,6 +155,12 @@ func renderTable(lines []string, width int) ([]string, int) {
 	// Reserve space for each column before giving remaining cells to wide
 	// columns. Very narrow screens get one field per line.
 	available := width - 3*(len(sizes)-1)
+	// Retain the compact layout if the outer border would squeeze a
+	// column below the width of one CJK character.
+	boxed := available >= 2*len(sizes)+4
+	if boxed {
+		available -= 4
+	}
 	var out []string
 	if available < 2*len(sizes) {
 		for i, row := range data {
@@ -165,6 +191,9 @@ func renderTable(lines []string, width int) ([]string, int) {
 	for j := range sizes {
 		dividers[j] = strings.Repeat("─", sizes[j])
 	}
+	if boxed {
+		out = append(out, rule.Render("┌─"+strings.Join(dividers, "─┬─")+"─┐"))
+	}
 	for i, row := range data {
 		parts := make([][]string, len(row))
 		height := 1
@@ -193,11 +222,19 @@ func renderTable(lines []string, width int) ([]string, int) {
 			if i == 0 {
 				line = strong.Render(line)
 			}
+			if boxed {
+				line = rule.Render("│ ") + line + rule.Render(" │")
+			}
 			out = append(out, line)
 		}
-		if i == 0 {
+		if boxed && i < len(data)-1 {
+			out = append(out, rule.Render("├─"+strings.Join(dividers, "─┼─")+"─┤"))
+		} else if !boxed && i == 0 {
 			out = append(out, rule.Render(strings.Join(dividers, "─┼─")))
 		}
+	}
+	if boxed {
+		out = append(out, rule.Render("└─"+strings.Join(dividers, "─┴─")+"─┘"))
 	}
 	return out, n
 }

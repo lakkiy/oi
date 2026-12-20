@@ -62,7 +62,7 @@ func TestStream(t *testing.T) {
 		_, cmd = model.Update(cmd())
 	}
 	text := ansi.Strip(model.log.GetContent())
-	for _, want := range []string{"你好", "world", "Invalid transcript", "Looking…", "$ ls -la", "README.md", "exit 0"} {
+	for _, want := range []string{"你好", "world", "Invalid transcript", "Looking…", " ls -la", "README.md", "exit 0"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in %q", want, text)
 		}
@@ -111,7 +111,7 @@ func TestHistoryScrollAndResize(t *testing.T) {
 		{Role: "tool", Content: "[exit 0]"},
 		{Role: "assistant", Content: "last\x1b]52;c;paste\a"},
 	}})
-	if text := ansi.Strip(model.log.GetContent()); !strings.Contains(text, "$ ls") || strings.Contains(text, "paste") {
+	if text := ansi.Strip(model.log.GetContent()); !strings.Contains(text, " ls") || strings.Contains(text, "paste") {
 		t.Fatal(text)
 	}
 	model.Update(alt('v'))

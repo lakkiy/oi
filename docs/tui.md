@@ -12,8 +12,12 @@ Activity and elapsed time appear inside the rule. Suggestions open above
 it. Sent messages have a shaded background. Errors and their recovery
 hints share a red background that spans the terminal.
 Assistant text streams without a speaker label. Public reasoning summaries
-appear in muted italics when the provider supplies them. Tool calls show
-the command and its outcome. Review [Bash permissions](tools.md#privileges)
+appear in muted italics when the provider supplies them. Both share the
+same margins as tool commands. Headings, code blocks and tables have a
+blank line between them and surrounding text. Tables show row dividers
+and an outer border when space permits.
+
+Review [Bash permissions](tools.md#privileges)
 before working in an unfamiliar project.
 
 A blank row separates the draft from the one-line status bar. For example,
@@ -40,8 +44,9 @@ A blank row separates the draft from the one-line status bar. For example,
 
 ## Tool output
 
-Completed commands have a green background for success or red for failure.
-The output appears between the command and its exit status. New calls
+Each tool block starts with the command in bold, without a shell prompt.
+Blank rows separate the command, output and exit status. A green
+background indicates success and a red one indicates failure. New calls
 also show elapsed time, which stays in the local history when you resume.
 Long commands initially show two rows. For output longer than six rows,
 oi shows the first and last three, measured after wrapping.
