@@ -179,3 +179,31 @@ func TestEditorHistoryPaging(t *testing.T) {
 		t.Fatal("C-d on an empty draft should quit")
 	}
 }
+
+func TestCommandColumns(t *testing.T) {
+	e := editor{extra: []slashCommand{{"/skill:commit", "Draft a message"}, {"/skill:" + strings.Repeat("a", 50), "Long skill"}}}
+	for _, width := range []int{32, 80} {
+		col := -1
+		for i, item := range e.matches("/") {
+			e.selected = i
+			for _, row := range e.menu("/", width, 5) {
+				line := ansi.Strip(row)
+				if ansi.StringWidth(line) > width {
+					t.Fatal(line)
+				}
+				if !strings.HasPrefix(line, "› ") {
+					continue
+				}
+				at := strings.Index(line, strings.Fields(item.desc)[0])
+				if at < 0 {
+					t.Fatal(line)
+				}
+				got := ansi.StringWidth(line[:at])
+				if col != -1 && col != got {
+					t.Fatal(line, got, col)
+				}
+				col = got
+			}
+		}
+	}
+}

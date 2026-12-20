@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -97,12 +96,19 @@ func (e editor) menu(text string, width, maxRows int) []string {
 	cursor := min(e.selected, len(hits)-1)
 	start := min(max(0, cursor-n/2), len(hits)-n)
 	rows := make([]string, 0, n)
+	// Measure all matches so scrolling does not shift the descriptions.
+	column := 0
+	for _, c := range hits {
+		column = max(column, ansi.StringWidth(c.name))
+	}
+	column = min(column, max(9, width/2))
 	for i, c := range hits[start : start+n] {
 		prefix, style := "  ", muted
 		if start+i == cursor {
 			prefix, style = "› ", accent
 		}
-		row := fmt.Sprintf("%s%-8s %s", prefix, c.name, c.desc)
+		name := ansi.Truncate(c.name, column, "…")
+		row := prefix + name + strings.Repeat(" ", column-ansi.StringWidth(name)+2) + c.desc
 		rows = append(rows, style.Render(ansi.Truncate(row, width, "…")))
 	}
 	return rows

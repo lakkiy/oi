@@ -22,7 +22,7 @@ func TestProjectSkill(t *testing.T) {
 	if len(skills) != 1 || skills[0].Description != "write a message" {
 		t.Fatal(skills)
 	}
-	text, err := skills[0].Expand("/commit scope")
+	text, err := skills[0].Expand("/skill:commit scope")
 	if err != nil || !strings.Contains(text, ws) || !strings.Contains(text, "scope") || strings.Contains(text, home) {
 		t.Fatal(err, text)
 	}

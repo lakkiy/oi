@@ -117,7 +117,7 @@ func (a *Agent) turn(ctx context.Context, text string, resumeCount int, emit fun
 		input := pending[0]
 		name, _, _ := strings.Cut(text, " ")
 		for _, sk := range a.Skills {
-			if name == "/"+sk.Name {
+			if name == sk.Command() {
 				input.Content, err = sk.Expand(text)
 				if err != nil {
 					return "", err

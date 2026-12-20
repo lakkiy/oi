@@ -27,4 +27,4 @@ targets into dist. Cross-compilation alone does not test runtime behavior.
 
 Follow the [commit skill](../.agents/skills/commit/SKILL.md)
 for the [GNU Emacs commit format](https://github.com/emacs-mirror/emacs/blob/master/CONTRIBUTE).
-Use `/commit` in this project to draft a message for review.
+Use `/skill:commit` in this project to draft a message for review.

@@ -128,8 +128,8 @@ func TestCommandsAndGoal(t *testing.T) {
 			_, cmd = m.Update(cmd())
 		}
 	}
-	m.input.SetValue("/comm")
-	if !strings.Contains(m.View().Content, "/commit") {
+	m.input.SetValue("/skill:comm")
+	if !strings.Contains(m.View().Content, "/skill:commit") {
 		t.Fatal(m.menu())
 	}
 	for _, item := range m.editor.matches("/") {
@@ -161,8 +161,8 @@ func TestCommandsAndGoal(t *testing.T) {
 	if goal.Text != "" {
 		t.Fatal(goal)
 	}
-	send("/commit staged")
-	if sent != "/commit staged" {
+	send("/skill:commit staged")
+	if sent != "/skill:commit staged" {
 		t.Fatal(sent)
 	}
 }

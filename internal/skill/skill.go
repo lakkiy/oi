@@ -16,6 +16,8 @@ type Skill struct {
 	root, dir         string
 }
 
+func (s Skill) Command() string { return "/skill:" + s.Name }
+
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 func Discover(home, workspace string) []Skill {

@@ -83,17 +83,7 @@ func newModel(ctx context.Context, cfg Config) *model {
 	m := &model{ctx: ctx, cfg: cfg, input: textarea.New(), log: viewport.New()}
 	configureEditor(&m.input)
 	for _, sk := range cfg.Skills {
-		name := "/" + sk.Name
-		reserved := name == "/exit"
-		for _, cmd := range commands {
-			if cmd.name == name {
-				reserved = true
-				break
-			}
-		}
-		if !reserved {
-			m.editor.extra = append(m.editor.extra, slashCommand{name, inline(sk.Description)})
-		}
+		m.editor.extra = append(m.editor.extra, slashCommand{sk.Command(), inline(sk.Description)})
 	}
 	m.input.ShowLineNumbers = false
 	m.input.CharLimit = 0
