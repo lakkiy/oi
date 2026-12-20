@@ -1,0 +1,14 @@
+/bin/
+/dist/
+/oi
+/oi.exe
+/.oi/
+.env
+.env.*
+*.prof
+*.test
+*.db
+*.db-shm
+*.db-wal
+coverage.out
+.DS_Store
