@@ -24,7 +24,7 @@ func TestSetupAndLocalCommands(t *testing.T) {
 			t.Fatalf("failed to handle %q locally", command)
 		}
 	}
-	text := model.log.GetContent()
+	text := ansi.Strip(model.log.GetContent())
 	if !strings.Contains(text, "Ctrl+J") || !strings.Contains(text, "0 cached") {
 		t.Fatal(text)
 	}
@@ -61,13 +61,13 @@ func TestStream(t *testing.T) {
 	for cmd != nil {
 		_, cmd = model.Update(cmd())
 	}
-	text := model.log.GetContent()
-	for _, want := range []string{"你好\nworld", "Invalid transcript", "Looking…", "$ ls -la", "exit 0", strings.Repeat("文", 300)} {
+	text := ansi.Strip(model.log.GetContent())
+	for _, want := range []string{"你好\nworld", "Invalid transcript", "Looking…", "$ ls -la", "exit 0"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in %q", want, text)
 		}
 	}
-	if strings.Contains(text, "sensitive") || model.totals() != "17 in · 10 cached · 300 out" || model.cancel != nil {
+	if strings.Count(text, "文") != 300 || strings.Contains(text, "sensitive") || model.totals() != "17 in · 10 cached · 300 out" || model.cancel != nil {
 		t.Fatalf("%s\n%s", text, model.totals())
 	}
 	if !model.log.AtBottom() {
@@ -98,7 +98,7 @@ func TestCancelAndError(t *testing.T) {
 			want = "Request cancelled"
 		}
 		model.Update(cmd())
-		if text := model.log.GetContent(); !strings.Contains(text, want) || model.cancel != nil {
+		if text := ansi.Strip(model.log.GetContent()); !strings.Contains(text, want) || model.cancel != nil {
 			t.Fatal(text)
 		}
 	}
@@ -111,10 +111,10 @@ func TestHistoryScrollAndResize(t *testing.T) {
 		{Role: "tool", Content: "[exit 0]"},
 		{Role: "assistant", Content: "last\x1b]52;c;paste\a"},
 	}})
-	if text := model.log.GetContent(); !strings.Contains(text, "$ ls") || strings.Contains(text, "paste") {
+	if text := ansi.Strip(model.log.GetContent()); !strings.Contains(text, "$ ls") || strings.Contains(text, "paste") {
 		t.Fatal(text)
 	}
-	model.Update(tea.KeyPressMsg{Code: tea.KeyPgUp})
+	model.Update(alt('v'))
 	if model.log.AtBottom() {
 		t.Fatal("cannot scroll history")
 	}

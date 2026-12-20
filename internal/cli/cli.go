@@ -171,11 +171,12 @@ func execute(ctx context.Context, o options, in *os.File, out, stderr io.Writer)
 	if o.model == "" && s.Model != "" {
 		cfg.Model = s.Model
 	}
+	var hint string
 	if _, _, e := cfg.Resolve(cfg.Model); e != nil {
 		if o.print {
 			return e
 		}
-		return tui.Run(ctx, tui.Config{Workspace: cwd, Model: cfg.Model, Hint: e.Error()})
+		hint = e.Error()
 	}
 	if s.ID == "" && o.print {
 		if key != "" && o.mode == "" {
@@ -198,11 +199,31 @@ func execute(ctx context.Context, o options, in *os.File, out, stderr io.Writer)
 	a := agent.Agent{Config: cfg, Store: store, ID: s.ID, Model: cfg.Model, Dir: cwd, Workspace: ws}
 	if o.print {
 		var u provider.Usage
+		tty, ok := out.(*os.File)
+		stream := ok && term.IsTerminal(int(tty.Fd()))
+		var lineOpen bool
+		var writeErr error
+		finishLine := func() {
+			if lineOpen && writeErr == nil {
+				_, writeErr = fmt.Fprintln(out)
+			}
+			lineOpen = false
+		}
 		result, err := a.Run(ctx, text, func(e agent.Event) {
 			switch e.Kind {
+			case "delta":
+				if stream && writeErr == nil {
+					part := terminalText(e.Text)
+					if part != "" {
+						_, writeErr = io.WriteString(out, part)
+						lineOpen = !strings.HasSuffix(part, "\n")
+					}
+				}
 			case "tool":
+				finishLine()
 				fmt.Fprintf(stderr, "$ %s\n", strings.Map(printable, e.Text))
-			case "warning":
+			case "warning", "retry":
+				finishLine()
 				fmt.Fprintln(stderr, "oi:", e.Text)
 			case "usage":
 				u.Input += e.Usage.Input
@@ -210,6 +231,7 @@ func execute(ctx context.Context, o options, in *os.File, out, stderr io.Writer)
 				u.Output += e.Usage.Output
 			}
 		})
+		finishLine()
 		if o.usage {
 			fmt.Fprintf(stderr, "in %d · cached %d · out %d", u.Input, u.Cached, u.Output)
 			if cost, ok := cfg.Cost(cfg.Model, u); ok {
@@ -220,8 +242,8 @@ func execute(ctx context.Context, o options, in *os.File, out, stderr io.Writer)
 		if err != nil {
 			return err
 		}
-		if tty, ok := out.(*os.File); ok && term.IsTerminal(int(tty.Fd())) {
-			result = terminalText(result)
+		if stream {
+			return writeErr
 		}
 		_, err = fmt.Fprintln(out, result)
 		return err
@@ -233,12 +255,26 @@ func execute(ctx context.Context, o options, in *os.File, out, stderr io.Writer)
 			return err
 		}
 	}
-	return tui.Run(ctx, tui.Config{Workspace: cwd, SessionID: s.ID, Model: cfg.Model, History: history,
+	a.Interactive = true
+	return tui.Run(ctx, tui.Config{Workspace: ws, SessionID: s.ID, Model: cfg.Model, History: history, Hint: hint,
+		ContextInput: s.ContextInput, Window: cfg.Window,
+		ChangeModel: func(name string) error {
+			if _, _, err := cfg.Resolve(name); err != nil {
+				return err
+			}
+			a.Model = name
+			return nil
+		},
+		New: func() { a.ID = "" },
+		Continue: func(ctx context.Context, count int, emit func(agent.Event)) error {
+			_, err := a.ContinueAfterTools(ctx, count, emit)
+			return err
+		},
 		Usage: provider.Usage{Input: s.Input, Cached: s.Cached, Output: s.Output},
 		Send: func(ctx context.Context, text string, emit func(agent.Event)) error {
 			// Opening and closing the TUI without sending must leave the tab binding alone.
 			if a.ID == "" {
-				current, err := store.Create(ws, cfg.Model, "")
+				current, err := store.Create(ws, a.Model, "")
 				if err != nil {
 					return err
 				}

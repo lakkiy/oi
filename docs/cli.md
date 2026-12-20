@@ -32,8 +32,10 @@ oi --usage -p 'Explain the meaning of $HOME'
 
 With a prompt, oi appends piped or redirected input after a blank line.
 The limit is 4 MiB. Check for sensitive text before sending it. Supply an
-explicit prompt even when piping data. The final answer goes to stdout.
-Command previews, usage, warnings and errors go to stderr.
+explicit prompt even when piping data. On a terminal, replies stream to
+stdout as they arrive, including any commentary before a command. Redirecting or piping
+stdout yields only the complete final answer. Command previews, retries,
+usage, warnings and errors go to stderr.
 
 ## Options
 

@@ -23,52 +23,63 @@ type picker struct {
 	items                 []session.Session
 	cursor, width, height int
 	selected              string
+	meta                  bool
 }
 
 func (*picker) Init() tea.Cmd { return nil }
+
+func (p *picker) rows() int { return min(max(1, p.height-1), len(p.items)) }
 
 func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = max(1, msg.Width), max(1, msg.Height)
 	case tea.KeyPressMsg:
-		switch msg.String() {
-		case "esc", "q", "ctrl+c", "ctrl+d":
+		switch metaKey(msg, &p.meta).String() {
+		case "q", "ctrl+c", "ctrl+g", "ctrl+d":
 			return p, tea.Quit
-		case "enter":
+		case "enter", "ctrl+m":
 			p.selected = p.items[p.cursor].ID
 			return p, tea.Quit
-		case "up", "k":
+		case "ctrl+p":
 			p.cursor = max(0, p.cursor-1)
-		case "down", "j":
+		case "ctrl+n":
 			p.cursor = min(len(p.items)-1, p.cursor+1)
+		case "alt+v":
+			p.cursor = max(0, p.cursor-p.rows())
+		case "ctrl+v":
+			p.cursor = min(len(p.items)-1, p.cursor+p.rows())
+		case "alt+<", "alt+shift+,":
+			p.cursor = 0
+		case "alt+>", "alt+shift+.":
+			p.cursor = len(p.items) - 1
 		}
 	}
 	return p, nil
 }
 
 func (p *picker) View() tea.View {
-	n := min(max(1, p.height-2), len(p.items))
+	n := p.rows()
 	start := min(max(0, p.cursor-n/2), len(p.items)-n)
-	rows := []string{accent.Render(ansi.Truncate("oi  Resume session", p.width, "…"))}
+	rows := make([]string, 0, n+1)
 	for i, s := range p.items[start : start+n] {
 		title := inline(s.Title)
 		if title == "" {
 			title = "Untitled"
 		}
-		text := s.Updated.Local().Format("01/02 15:04") + "   " + title
-		if p.width < 40 {
-			text = title
+		if p.width >= 40 {
+			title = s.Updated.Local().Format("01/02 15:04") + "   " + title
 		}
-		text = ansi.Truncate(text, max(1, p.width-2), "…")
+		text := "  " + title
 		if start+i == p.cursor {
-			rows = append(rows, accent.Render("› "+text))
-		} else {
-			rows = append(rows, "  "+text)
+			text = accent.Render("› " + title)
 		}
+		rows = append(rows, ansi.Truncate(text, p.width, "…"))
 	}
-	s := p.items[p.cursor]
-	hint := "Enter resume · Esc cancel    " + inline(s.Model+"  "+s.ID)
-	rows = append(rows, muted.Render(ansi.Truncate(hint, p.width, "…")))
+	if p.height > 1 {
+		s := p.items[p.cursor]
+		hint := "C-p/n move · Enter resume · C-g cancel    " + inline(s.Model+"  "+s.ID)
+		rows = append(rows, muted.Render(ansi.Truncate(hint, p.width, "…")))
+	}
 	return screen(strings.Join(rows, "\n"))
 }
