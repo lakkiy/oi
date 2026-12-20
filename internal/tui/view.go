@@ -24,7 +24,9 @@ var (
 	failure  = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
 	added    = lipgloss.NewStyle().Foreground(lipgloss.Color("77"))
 	hunk     = lipgloss.NewStyle().Foreground(lipgloss.Color("38"))
-	frame    = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("68"))
+	band     = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("254"))
+	comment  = muted.Italic(true)
+	rule     = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 )
 
 // Untrusted text must not be able to issue commands to the terminal.
@@ -44,7 +46,7 @@ func (m *model) restore(history []provider.Message) {
 	for _, msg := range history {
 		switch msg.Role {
 		case "user":
-			m.note("You", msg.Content)
+			m.userMessage(msg.Content)
 		case "assistant":
 			if msg.Content != "" {
 				m.note("oi", msg.Content)
@@ -62,9 +64,38 @@ func (m *model) restore(history []provider.Message) {
 }
 
 type entry struct {
-	text    string
-	command bool
-	lines   []string
+	text  string
+	kind  string
+	lines []string
+}
+
+func (m *model) userMessage(text string) {
+	m.entries = append(m.entries, entry{kind: "user", text: plain(text)})
+}
+
+func summaryEntry(text string) entry {
+	return entry{kind: "comment", text: strings.TrimSpace(plain(text))}
+}
+
+// Add the gutter and background after wrapping so that continuation rows
+// keep the same indentation and fill the terminal even after a resize.
+func (e entry) render(width int) []string {
+	switch e.kind {
+	case "user":
+		rows := wrap(e.text, max(1, width-2))
+		for i, line := range rows {
+			rows[i] = band.Render(" " + line + strings.Repeat(" ", max(0, width-1-ansi.StringWidth(line))))
+		}
+		return rows
+	case "comment":
+		rows := wrap(e.text, max(1, width-3))
+		for i, line := range rows {
+			rows[i] = comment.Render("// " + line)
+		}
+		return rows
+	default:
+		return wrap(e.text, width)
+	}
 }
 
 func (m *model) note(label, body string) {
@@ -77,10 +108,6 @@ func card(label, body string) string {
 	switch label {
 	case "oi":
 		style, body = accent, highlight(body, false)
-	case "You":
-		style, body = user.Bold(true), coloredLines(user, body)
-	case "Thinking":
-		style, body = thinking.Bold(true), coloredLines(muted, body)
 	case "Error":
 		style, body = failure.Bold(true), coloredLines(failure, body)
 	case "Stopped", "Warning", "Retry", "Setup":
@@ -130,7 +157,7 @@ func highlight(text string, patch bool) string {
 }
 
 func (m *model) command(cmd string) {
-	m.entries = append(m.entries, entry{text: amber.Render("$ " + ansi.Truncate(inline(cmd), 220, "…")), command: true})
+	m.entries = append(m.entries, entry{text: amber.Render("$ " + ansi.Truncate(inline(cmd), 220, "…")), kind: "command"})
 }
 
 func (m *model) result(s string) {
@@ -155,10 +182,10 @@ func (m *model) result(s string) {
 		}
 	}
 	// Keep the status attached to its command even when restoring history.
-	if n := len(m.entries); n > 0 && m.entries[n-1].command {
+	if n := len(m.entries); n > 0 && m.entries[n-1].kind == "command" {
 		e := &m.entries[n-1]
 		e.text += "\n" + result
-		e.command, e.lines = false, nil
+		e.kind, e.lines = "", nil
 	} else {
 		m.entries = append(m.entries, entry{text: result})
 	}
@@ -166,7 +193,7 @@ func (m *model) result(s string) {
 
 func (m *model) finishSummary() {
 	if m.summary.Len() > 0 {
-		m.note("Thinking", m.summary.String())
+		m.entries = append(m.entries, summaryEntry(m.summary.String()))
 		m.summary.Reset()
 	}
 }
@@ -183,7 +210,7 @@ func (m *model) resize(width, height int) {
 	follow := m.width == 0 || m.log.AtBottom()
 	m.width, m.height = max(1, width), max(1, height)
 	m.input.MaxHeight = min(6, max(1, height/4))
-	m.input.SetWidth(max(1, m.width-2))
+	m.input.SetWidth(m.width)
 	if m.width != m.log.Width() {
 		for i := range m.entries {
 			m.entries[i].lines = nil
@@ -226,12 +253,12 @@ func (m *model) refresh(follow bool) {
 	for i := range m.entries {
 		e := &m.entries[i]
 		if e.lines == nil {
-			e.lines = wrap(e.text, m.width)
+			e.lines = e.render(m.width)
 		}
 		appendRows(e.lines)
 	}
 	if m.summary.Len() > 0 {
-		appendRows(wrap(card("Thinking", m.summary.String()), m.width))
+		appendRows(summaryEntry(m.summary.String()).render(m.width))
 	}
 	if m.reply.Len() > 0 {
 		appendRows(wrap(card("oi", m.reply.String()), m.width))
@@ -250,31 +277,56 @@ func (m *model) contextLabel() string {
 	return label
 }
 
-func (m *model) footer() []string {
-	project := user.Bold(true).Render(inline(filepath.Base(m.cfg.Workspace)))
-	if m.branch != "" {
-		project += muted.Render("  ⎇ ") + added.Render(m.branch)
+func tokens(n int) string {
+	if n < 1000 {
+		return fmt.Sprint(n)
 	}
-	left := project + "   " + thinking.Render(inline(m.cfg.Model))
+	divisor, unit := 1000, "k"
+	if n >= 999950 {
+		divisor, unit = 1000000, "M"
+	}
+	value := fmt.Sprintf("%.1f", float64(n)/float64(divisor))
+	return strings.TrimSuffix(value, ".0") + unit
+}
+
+func (m *model) footer() string {
 	u := m.cfg.Usage
-	right := fmt.Sprintf("in %d  out %d  cache %d  %s", u.Input, u.Output, u.Cached, m.contextLabel())
-	if gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right); gap >= 3 {
-		return []string{left + strings.Repeat(" ", gap) + muted.Render(right)}
+	rate := 0.0
+	if u.Input > 0 {
+		rate = 100 * float64(u.Cached) / float64(u.Input)
 	}
-	rows := []string{ansi.Truncate(left, m.width, "…")}
-	if m.height >= 7 {
-		rows = append(rows, muted.Render(ansi.Truncate(right, m.width, "…")))
+	used := m.cfg.ContextInput
+	ctx := "ctx " + tokens(used)
+	if m.cfg.Window != nil {
+		if limit := m.cfg.Window(m.cfg.Model); limit > 0 {
+			ctx = fmt.Sprintf("%.1f%%/%s", 100*float64(used)/float64(limit), tokens(limit))
+		}
 	}
-	return rows
+	stats := fmt.Sprintf("↑%s ↓%s CH%.0f%% %s", tokens(u.Input), tokens(u.Output), rate, ctx)
+	left := muted.Render(stats)
+	if m.cfg.Workspace != "" {
+		left += "   " + user.Bold(true).Render(inline(filepath.Base(m.cfg.Workspace)))
+	}
+	if m.branch != "" {
+		left += muted.Render(" (") + added.Render(m.branch) + muted.Render(")")
+	}
+	// The footer must stay one row tall as counts change or Git responds.
+	// Prefer the usage and project on narrow displays.
+	right := thinking.Render(inline(m.cfg.Model))
+	gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right)
+	if right != "" && gap >= 2 {
+		return left + strings.Repeat(" ", gap) + right
+	}
+	return ansi.Truncate(left, m.width, "…")
 }
 
 func (m *model) menu() []string {
 	// Leave at least one line of history visible above the composer.
-	return m.editor.menu(m.input.Value(), m.width, m.height-m.input.Height()-6)
+	return m.editor.menu(m.input.Value(), m.width, m.height-m.input.Height()-4)
 }
 
 func (m *model) layout(follow bool) {
-	height := m.height - m.input.Height() - 2 - len(m.footer()) - len(m.menu())
+	height := m.height - m.input.Height() - 2 - len(m.menu())
 	if m.height >= 8 {
 		height--
 	}
@@ -313,7 +365,11 @@ func (m *model) View() tea.View {
 		rows = append(rows, m.status())
 	}
 	rows = append(rows, m.menu()...)
-	rows = append(rows, frame.Width(m.width).Render(m.input.View()))
-	rows = append(rows, m.footer()...)
-	return screen(strings.Join(rows, "\n"))
+	rows = append(rows, rule.Render(strings.Repeat("─", m.width)), m.input.View(), m.footer())
+	v := screen(strings.Join(rows, "\n"))
+	v.Cursor = m.input.Cursor()
+	if v.Cursor != nil {
+		v.Cursor.Y += m.height - 1 - m.input.Height()
+	}
+	return v
 }

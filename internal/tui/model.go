@@ -66,12 +66,18 @@ func newModel(ctx context.Context, cfg Config) *model {
 	m.input.MaxWidth = 0
 	m.input.DynamicHeight = true
 	m.input.MaxContentHeight = 65536
-	m.input.Prompt = "› "
-	m.input.Placeholder = "Ask oi anything   / commands"
+	// IME candidate windows follow the terminal cursor, not a painted cell.
+	m.input.SetVirtualCursor(false)
+	m.input.SetPromptFunc(2, func(info textarea.PromptInfo) string {
+		if info.LineNumber == 0 {
+			return "› "
+		}
+		return "  "
+	})
 	styles := m.input.Styles()
 	styles.Focused.Prompt = user.Bold(true)
 	styles.Focused.CursorLine = styles.Focused.Base
-	styles.Focused.Placeholder = muted
+	styles.Cursor.Color = nil
 	m.input.SetStyles(styles)
 	m.restore(cfg.History)
 	m.cfg.History = nil
@@ -267,7 +273,7 @@ func (m *model) submit() tea.Cmd {
 			m.input.SetValue(text)
 			return nil
 		}
-		m.note("You", text)
+		m.userMessage(text)
 		return m.start(text, -1)
 	}
 	return nil

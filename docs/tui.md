@@ -5,16 +5,30 @@ Run `oi` to open a fresh conversation, `oi --here` for the current tab's
 in this workspace. The terminal UI runs the agent in the same process.
 Exiting the UI closes the agent.
 
-The input box stays below the conversation. The status line shows the
-project, Git branch when available, provider and model, plus session totals
-for input, output and cached input tokens. Cached input is already included
-in the input total. The context count uses input tokens from the most recent
-model request. It can change after the model edits its context.
+One rule separates the conversation from the draft. The editor leaves
+the input empty after the prompt and positions the terminal cursor at the
+insertion point so input methods can anchor their candidate window there.
+Suggestions open above the rule. Sent messages have a shaded background.
+Assistant text streams as it arrives. Public reasoning summaries appear
+as muted `//` comments when the provider supplies them. Tool calls show
+the command and its outcome. Review [Bash permissions](tools.md#privileges)
+before working in an unfamiliar project.
 
-Assistant text appears as the provider sends it. A thinking indicator shows
-when the agent is waiting for a reply. Providers may include a public
-reasoning summary. Tool calls show the command and its outcome. Review
-[Bash permissions](tools.md#privileges) before using an unfamiliar project.
+The status line below the draft always occupies one row. For example,
+
+```text
+↑29k ↓13k CH99% 4.0%/1M   oi (master)                     proxy/model:high
+```
+
+- `↑` and `↓` show total input and output tokens for the session.
+- `CH` is the percentage of input tokens served from cache across the
+  session. Cached tokens are included in the input count.
+- `4.0%/1M` means the most recent request used 4% of a million-token
+  [context window](configuration.md#context-and-reasoning-in-the-tui).
+  An unknown window shows the latest input count, for example `ctx 40k`.
+- The project and branch follow the counters. The provider, model and
+  effort appear at the right when there is room. Use `/usage` for exact
+  counts and `/model` to check the active model on a narrow screen.
 
 ## Slash commands
 
@@ -26,7 +40,7 @@ Completing `/mo` adds a space so you can enter a model name.
 | Command | Action |
 | --- | --- |
 | `/help` | Show commands and key bindings |
-| `/usage` | Show session token totals |
+| `/usage` | Show exact token counts and latest context size |
 | `/model` | Show the current model |
 | `/model proxy/team/model:high` | Switch [connection, model and effort](providers.md) |
 | `/diff` | Inspect tracked changes against Git HEAD |

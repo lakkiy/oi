@@ -62,7 +62,7 @@ func TestStream(t *testing.T) {
 		_, cmd = model.Update(cmd())
 	}
 	text := ansi.Strip(model.log.GetContent())
-	for _, want := range []string{"你好\nworld", "Invalid transcript", "Looking…", "$ ls -la", "exit 0"} {
+	for _, want := range []string{"你好", "world", "Invalid transcript", "Looking…", "$ ls -la", "exit 0"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in %q", want, text)
 		}

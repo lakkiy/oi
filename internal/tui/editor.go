@@ -197,7 +197,7 @@ func (m *model) edit(k tea.KeyPressMsg) tea.Cmd {
 		// Select then delete exactly one grapheme. DeleteCharacterForward
 		// can also remove the newline when deleting a line's last glyph.
 		m.input.DeleteSelection()
-		m.input.SetWidth(max(1, m.width-2))
+		m.input.SetWidth(m.width)
 	case "ctrl+k", "ctrl+u", "ctrl+w", "alt+d", "alt+backspace":
 		e.rememberKill(before, &m.input, continuing, chord == "ctrl+k" || chord == "alt+d")
 	}

@@ -45,7 +45,7 @@ func TestPaintBeforeCompletion(t *testing.T) {
 		_, cmd = m.Update(cmd())
 	}
 	v := ansi.Strip(m.View().Content)
-	if cmd == nil || !strings.Contains(v, "Checking files") || !strings.Contains(v, "first part") ||
+	if cmd == nil || !strings.Contains(v, "// Checking files") || !strings.Contains(v, "first part") ||
 		!strings.Contains(v, "Writing") || strings.Contains(v, "second part") {
 		t.Fatal(v)
 	}
@@ -54,21 +54,19 @@ func TestPaintBeforeCompletion(t *testing.T) {
 		_, cmd = m.Update(cmd())
 	}
 	v = ansi.Strip(m.View().Content)
-	if !strings.HasPrefix(v, "You") || strings.Count(v, "first part, second part") != 1 {
+	if !strings.HasPrefix(v, " question") || strings.Contains(v, "You") || strings.Contains(v, "Thinking") || strings.Count(v, "first part, second part") != 1 {
 		t.Fatal(v)
 	}
-	for _, item := range []string{"repo", "topic", "test/proxy:high", "in 43", "out 10", "cache 30", "ctx 35/8192"} {
-		if strings.Index(v, item) < strings.Index(v, "╰") {
-			t.Fatalf("footer missing %q\n%s", item, v)
-		}
+	footer := v[strings.LastIndexByte(v, '\n')+1:]
+	if !strings.HasPrefix(footer, "↑43 ↓10 CH70% 0.4%/8.2k   repo (topic)") || !strings.HasSuffix(footer, "test/proxy:high") {
+		t.Fatal(v)
 	}
-
 }
 
 func TestToolAndDiffColors(t *testing.T) {
 	m := newModel(t.Context(), Config{})
 	const diff = "diff --git a/a b/a\n@@ -1 +1 @@\n-old\n+new"
-	m.note("You", "hello")
+	m.userMessage("hello")
 	m.note("oi", "world")
 	m.command("git diff")
 	m.result(diff + "\n[exit 0]")
@@ -78,7 +76,7 @@ func TestToolAndDiffColors(t *testing.T) {
 	m.note("oi", "```diff\n"+diff+"\n```")
 	m.refresh(true)
 	v := m.log.GetContent()
-	for _, item := range []string{user.Render("hello"), accent.Render("oi"), amber.Render("$ git diff"), added.Render("✓ [exit 0]"), failure.Render("✗ [exit 1]"), "problem"} {
+	for _, item := range []string{band.Render(" hello" + strings.Repeat(" ", m.width-6)), accent.Render("oi"), amber.Render("$ git diff"), added.Render("✓ [exit 0]"), failure.Render("✗ [exit 1]"), "problem"} {
 		if !strings.Contains(v, item) {
 			t.Fatalf("missing style for %q in %q", item, v)
 		}
@@ -225,5 +223,124 @@ func TestDismissPendingDiff(t *testing.T) {
 	m.Update(diffMsg{generation: generation, patch: "old diff"})
 	if strings.Contains(m.View().Content, "old diff") {
 		t.Fatal("stale diff shown in new session")
+	}
+}
+
+func TestRealCursorAndSeparator(t *testing.T) {
+	m := newModel(t.Context(), Config{Workspace: "/work/oi", Model: "demo/test"})
+	m.Init()
+	m.resize(42, 12)
+	check := func(x, y int) {
+		t.Helper()
+		v := m.View()
+		rows := strings.Split(ansi.Strip(v.Content), "\n")
+		if v.Cursor == nil || v.Cursor.X != x || v.Cursor.Y != y {
+			t.Fatalf("cursor %v want (%d,%d)\n%s", v.Cursor, x, y, strings.Join(rows, "\n"))
+		}
+		if rows[m.height-m.input.Height()-2] != strings.Repeat("─", m.width) ||
+			strings.Count(v.Content, "─") != m.width || strings.ContainsAny(v.Content, "╭╮╰╯") {
+			t.Fatal("expected one full width rule", rows)
+		}
+	}
+	check(2, 10)
+	if got := strings.TrimSpace(ansi.Strip(m.input.View())); got != "›" {
+		t.Fatalf("empty input %q", got)
+	}
+	m.Update(tea.PasteMsg{Content: "你好a"})
+	check(7, 10)
+	m.Update(ctrl('b'))
+	check(6, 10)
+	m.Update(ctrl('j'))
+	check(2, 10)
+	m.Update(ctrl('p'))
+	check(2, 9)
+	m.input.Reset()
+	m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	check(3, 10)
+	m.Update(ctrl('n'))
+	check(3, 10)
+	m.Update(ctrl('g'))
+	check(3, 10)
+	m.input.Reset()
+	m.Update(tea.PasteMsg{Content: strings.Repeat("行\n", 8) + "尾"})
+	check(4, 10)
+	m.Update(ctrl('p'))
+	check(4, 9)
+}
+
+func TestCursorAtWideCharacterWrap(t *testing.T) {
+	m := newModel(t.Context(), Config{})
+	m.Init()
+	for w := 10; w <= 25; w++ {
+		m.resize(w, 12)
+		for _, draft := range []string{"", "x"} {
+			m.input.SetValue(draft)
+			for range 20 {
+				m.Update(tea.KeyPressMsg{Code: '中', Text: "中"})
+				v := m.View()
+				lines := strings.Split(ansi.Strip(v.Content), "\n")
+				line := strings.TrimRight(lines[m.height-2], " ")
+				want := max(2, ansi.StringWidth(line))
+				if v.Cursor == nil || v.Cursor.Y != m.height-2 || v.Cursor.X != want || v.Cursor.X >= w {
+					t.Fatalf("width=%d cursor=%v want x=%d\n%s", w, v.Cursor, want, ansi.Strip(v.Content))
+				}
+			}
+		}
+	}
+}
+
+func TestCompactStatus(t *testing.T) {
+	m := newModel(t.Context(), Config{
+		Usage: provider.Usage{Input: 29000, Output: 13000, Cached: 28710}, ContextInput: 40000,
+		Workspace: "/test/oi", Model: "demo/example:high", Window: func(string) int { return 1000000 },
+	})
+	m.Update(branchMsg("master"))
+	for _, w := range []int{120, 48, 32, 15} {
+		m.resize(w, 18)
+		bar := ansi.Strip(m.footer())
+		if ansi.StringWidth(bar) > w || strings.ContainsAny(bar, "\n\ufe0f") || !strings.HasPrefix(bar, "↑29k ↓13k") {
+			t.Fatal(bar)
+		}
+		if w >= 48 && !strings.HasPrefix(bar, "↑29k ↓13k CH99% 4.0%/1M   oi (master)") {
+			t.Fatal(bar)
+		}
+		if w == 120 && !strings.HasSuffix(bar, "demo/example:high") {
+			t.Fatal(bar)
+		}
+	}
+	m.resize(80, 18)
+	m.cfg.Window = nil
+	m.cfg.Usage = provider.Usage{}
+	if bar := ansi.Strip(m.footer()); !strings.HasPrefix(bar, "↑0 ↓0 CH0% ctx 40k") {
+		t.Fatal(bar)
+	}
+}
+
+func TestHistoryBandsAndComments(t *testing.T) {
+	m := newModel(t.Context(), Config{History: []provider.Message{{Role: "user", Content: "你好\n第二行\x1b[31m"}}})
+	m.summary.WriteString("Checking the tree.\nReading files.")
+	for _, w := range []int{16, 60, 10} {
+		m.resize(w, 24)
+		raw := m.log.GetContent()
+		userRows, notes, ok := strings.Cut(raw, "\n\n")
+		if !ok || strings.Contains(raw, "You") || strings.Contains(raw, "Thinking") || strings.Contains(raw, "\x1b[31m") {
+			t.Fatal(raw)
+		}
+		for _, row := range strings.Split(userRows, "\n") {
+			if ansi.StringWidth(row) != w || !strings.Contains(row, "48;5;236") {
+				t.Fatalf("missing full-width band %q", row)
+			}
+		}
+		for _, row := range strings.Split(notes, "\n") {
+			if ansi.StringWidth(row) > w || !strings.HasPrefix(ansi.Strip(row), "// ") {
+				t.Fatal(row)
+			}
+		}
+	}
+	live := m.log.GetContent()
+	m.finishSummary()
+	m.refresh(true)
+	if m.log.GetContent() != live {
+		t.Fatal("finished summary lost formatting")
 	}
 }
