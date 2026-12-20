@@ -38,3 +38,17 @@ CREATE TABLE IF NOT EXISTS processed_updates (
     update_id INTEGER NOT NULL,
     PRIMARY KEY (source, update_id)
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS goals (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    objective TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active','paused','done'))
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS branches (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    root TEXT NOT NULL REFERENCES sessions(id),
+    parent TEXT NOT NULL REFERENCES sessions(id),
+    split INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS branch_root ON branches(root);

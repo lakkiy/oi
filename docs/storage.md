@@ -9,6 +9,8 @@ data from another. Use a local filesystem that supports file locks.
 | `sessions` | ID, workspace, title, model, last update and cumulative token counts |
 | `session_context` | Input tokens reported for the latest committed model request |
 | `messages` | Ordered messages including tool calls and results |
+| `goals` | Objective and state of a session goal |
+| `branches` | Root, parent and split offset of a tree branch |
 | `bindings` | Current session for a terminal or channel in a workspace |
 | `processed_updates` | Claimed channel deliveries by source and update ID |
 
