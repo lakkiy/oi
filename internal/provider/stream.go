@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"time"
 )
 
 // Bound individual events (including the final JSON reply), not the stream.
@@ -13,17 +14,32 @@ const maxEventSize = 16 << 20
 
 type output struct {
 	strings.Builder
-	delta func(string)
+	delta       func(string)
+	first, last time.Time
 }
 
 func (o *output) appendText(s string) {
 	if s == "" {
 		return
 	}
+	o.last = time.Now()
+	if o.first.IsZero() {
+		o.first = o.last
+	}
 	o.WriteString(s)
 	if o.delta != nil {
 		o.delta(s)
 	}
+}
+
+// Time text delivery at the decoder, before TUI batching. A single
+// buffered response or a very short burst cannot give a useful rate.
+func (o *output) rate(total, reasoning int) float64 {
+	elapsed := o.last.Sub(o.first)
+	if elapsed < 100*time.Millisecond || total <= reasoning || reasoning < 0 {
+		return 0
+	}
+	return float64(total-reasoning) / elapsed.Seconds()
 }
 
 type streamDecoder interface {

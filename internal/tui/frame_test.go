@@ -425,3 +425,23 @@ func TestUnlabelledReply(t *testing.T) {
 		t.Fatal("changed formatting after stream")
 	}
 }
+
+func TestTokenSpeed(t *testing.T) {
+	m := newModel(t.Context(), Config{Workspace: "/test/oi", Model: "mygrok/grok-4.7-build-fast:high",
+		Window: func(string) int { return 500000 }})
+	m.Update(branchMsg("master"))
+	m.cancel = func() {}
+	m.receive(batch{events: []agent.Event{{Kind: "usage", Usage: provider.Usage{Input: 22000, Output: 9700, OutputRate: 199.8}}}})
+	for _, width := range []int{100, 80, 60, 32} {
+		m.resize(width, 18)
+		bar := ansi.Strip(m.footer())
+		if ansi.StringWidth(bar) > width || strings.Contains(bar, "↓9.7k 200 tok/s CH") != (width >= 80) ||
+			width >= 80 && !strings.HasSuffix(bar, "(mygrok) grok-4.7-build-fast • high") ||
+			!strings.Contains(m.totals(), "200 tok/s") {
+			t.Fatal(width, bar)
+		}
+	}
+	if err := m.switchModel("/thinking", "low"); err != nil || strings.Contains(m.totals(), "tok/s") {
+		t.Fatal(err, m.totals())
+	}
+}

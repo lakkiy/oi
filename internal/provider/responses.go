@@ -66,8 +66,11 @@ type responseBody struct {
 	Output []outputItem
 	Error  *json.RawMessage
 	Usage  struct {
-		Input   int `json:"input_tokens"`
-		Output  int `json:"output_tokens"`
+		Input         int `json:"input_tokens"`
+		Output        int `json:"output_tokens"`
+		OutputDetails struct {
+			Reasoning int `json:"reasoning_tokens"`
+		} `json:"output_tokens_details"`
 		Details struct {
 			Cached int `json:"cached_tokens"`
 		} `json:"input_tokens_details"`
@@ -209,5 +212,9 @@ func (d *responsesDecoder) result(text *output) (Response, error) {
 	}
 	msg.Content = text.String()
 	u := body.Usage
-	return Response{Message: msg, Usage: Usage{Input: u.Input, Cached: u.Details.Cached, Output: u.Output}}, nil
+	usage := Usage{Input: u.Input, Cached: u.Details.Cached, Output: u.Output}
+	if len(msg.Calls) == 0 {
+		usage.OutputRate = text.rate(u.Output, u.OutputDetails.Reasoning)
+	}
+	return Response{Message: msg, Usage: usage}, nil
 }

@@ -19,10 +19,16 @@ before working in an unfamiliar project.
 A blank row separates the draft from the one-line status bar. For example,
 
 ```text
-↑29k ↓13k CH99% 4.0%/1M   oi (master)             (proxy) model • high
+↑29k ↓13k 200 tok/s CH99% 4.0%/1M   oi (master)             (proxy) model • high
 ```
 
 - `↑` and `↓` show total input and output tokens for the session.
+- `tok/s` shows the average delivery speed of the last streamed answer
+  once the provider reports usage. oi divides output tokens, excluding
+  separately reported reasoning tokens, by the time between the first
+  and last text chunks. Waiting for the first chunk and running tools
+  do not count. Buffered replies, bursts under 100 ms and responses
+  without token counts omit the rate. Use `/usage` on narrow terminals.
 - `CH` is the percentage of input tokens served from cache across the
   session. Cached tokens are included in the input count.
 - `4.0%/1M` means the most recent request used 4% of a million-token

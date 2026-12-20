@@ -274,6 +274,13 @@ func modelLabel(name string) string {
 	return label
 }
 
+func speedLabel(rate float64) string {
+	if rate < 1 {
+		return "<1 tok/s"
+	}
+	return fmt.Sprintf("%.0f tok/s", rate)
+}
+
 func (m *model) footer() string {
 	u := m.cfg.Usage
 	rate := 0.0
@@ -287,21 +294,34 @@ func (m *model) footer() string {
 			ctx = fmt.Sprintf("%.1f%%/%s", 100*float64(used)/float64(limit), tokens(limit))
 		}
 	}
-	stats := fmt.Sprintf("↑%s ↓%s CH%.0f%% %s", tokens(u.Input), tokens(u.Output), rate, ctx)
-	left := muted.Render(stats)
+	counts := fmt.Sprintf("↑%s ↓%s", tokens(u.Input), tokens(u.Output))
+	stats := fmt.Sprintf(" CH%.0f%% %s", rate, ctx)
+	project := ""
 	if m.cfg.Workspace != "" {
-		left += "   " + user.Bold(true).Render(inline(filepath.Base(m.cfg.Workspace)))
+		project = "   " + user.Bold(true).Render(inline(filepath.Base(m.cfg.Workspace)))
 	}
+	branch := ""
 	if m.branch != "" {
-		left += muted.Render(" (") + added.Render(m.branch) + muted.Render(")")
+		branch = muted.Render(" (") + added.Render(m.branch) + muted.Render(")")
 	}
-	// The footer must stay one row tall as counts change or Git responds.
-	// Prefer the usage and project on narrow displays.
+	model := modelLabel(m.cfg.Model)
+	// Drop the branch before the speed if both would crowd out the model.
+	if u.OutputRate > 0 {
+		speed := " " + speedLabel(u.OutputRate)
+		space := m.width - ansi.StringWidth(counts+speed+stats+project+model) - 2
+		if space >= 0 {
+			counts += speed
+			if space < ansi.StringWidth(branch) {
+				branch = ""
+			}
+		}
+	}
+	left := muted.Render(counts+stats) + project + branch
 	room := m.width - ansi.StringWidth(left)
 	if room < 14 || m.cfg.Model == "" {
 		return ansi.Truncate(left, m.width, "…")
 	}
-	right := thinking.Render(ansi.Truncate(modelLabel(m.cfg.Model), room-2, "…"))
+	right := thinking.Render(ansi.Truncate(model, room-2, "…"))
 	return left + strings.Repeat(" ", room-ansi.StringWidth(right)) + right
 }
 

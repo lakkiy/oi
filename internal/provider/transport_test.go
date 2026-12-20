@@ -209,3 +209,37 @@ func TestUnknownModelError(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamOutputRate(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, last string
+		decoder           streamDecoder
+	}{
+		{"responses", `{"type":"response.output_text.delta","delta":"one"}`, `{"type":"response.output_text.delta","delta":"two"}
+
+data: {"type":"response.completed","response":{"status":"completed","usage":{"output_tokens":120,"output_tokens_details":{"reasoning_tokens":20}}}}`, &responsesDecoder{}},
+		{"chat", `{"choices":[{"delta":{"content":"one"}}]}`, `{"choices":[{"delta":{"content":"two"},"finish_reason":"stop"}],"usage":{"completion_tokens":120,"completion_tokens_details":{"reasoning_tokens":20}}}`, &chatDecoder{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r, w := io.Pipe()
+				defer r.Close()
+				go func() {
+					defer w.Close()
+					time.Sleep(3 * time.Second)
+					fmt.Fprintf(w, "data: %s\n\n", tc.first)
+					time.Sleep(500 * time.Millisecond)
+					fmt.Fprintf(w, "data: %s\n\n", tc.last)
+					if tc.name == "chat" {
+						time.Sleep(time.Second)
+						io.WriteString(w, "data: [DONE]\n\n")
+					}
+				}()
+				resp, err := readResponse(r, tc.decoder, &output{})
+				if err != nil || resp.Usage.OutputRate != 200 || resp.Usage.Output != 120 {
+					t.Fatal(resp.Usage, err)
+				}
+			})
+		})
+	}
+}

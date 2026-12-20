@@ -245,6 +245,9 @@ func (m *model) receive(msg batch) tea.Cmd {
 			m.cfg.Usage.Input += ev.Usage.Input
 			m.cfg.Usage.Cached += ev.Usage.Cached
 			m.cfg.Usage.Output += ev.Usage.Output
+			if !m.compacting {
+				m.cfg.Usage.OutputRate = ev.Usage.OutputRate
+			}
 			m.cfg.ContextInput = ev.Usage.Input
 		case "compacted":
 			m.note("Compact", ev.Text)
@@ -409,7 +412,11 @@ func (m *model) submit() tea.Cmd {
 
 func (m *model) totals() string {
 	u := m.cfg.Usage
-	return fmt.Sprintf("%d in · %d cached · %d out", u.Input, u.Cached, u.Output)
+	text := fmt.Sprintf("%d in · %d cached · %d out", u.Input, u.Cached, u.Output)
+	if u.OutputRate > 0 {
+		text += " · " + speedLabel(u.OutputRate)
+	}
+	return text
 }
 
 // A bounded queue keeps tool events, usage and errors ordered with the text.

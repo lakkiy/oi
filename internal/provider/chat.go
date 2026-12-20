@@ -52,9 +52,10 @@ type chatPart struct {
 }
 
 type chatDecoder struct {
-	done  bool
-	calls map[int]Call
-	usage Usage
+	done      bool
+	calls     map[int]Call
+	usage     Usage
+	reasoning int
 }
 
 func (d *chatDecoder) decode(data []byte, text *output) (bool, error) {
@@ -67,8 +68,11 @@ func (d *chatDecoder) decode(data []byte, text *output) (bool, error) {
 			Finish  string `json:"finish_reason"`
 		}
 		Usage *struct {
-			Input   int `json:"prompt_tokens"`
-			Output  int `json:"completion_tokens"`
+			Input         int `json:"prompt_tokens"`
+			Output        int `json:"completion_tokens"`
+			OutputDetails struct {
+				Reasoning int `json:"reasoning_tokens"`
+			} `json:"completion_tokens_details"`
 			Cached  int `json:"prompt_cache_hit_tokens"`
 			Details struct {
 				Cached int `json:"cached_tokens"`
@@ -86,6 +90,7 @@ func (d *chatDecoder) decode(data []byte, text *output) (bool, error) {
 		if cached == 0 {
 			cached = u.Cached
 		}
+		d.reasoning = u.OutputDetails.Reasoning
 		d.usage = Usage{Input: u.Input, Cached: cached, Output: u.Output}
 	}
 	for _, choice := range chunk.Choices {
@@ -136,6 +141,9 @@ func (d *chatDecoder) result(text *output) (Response, error) {
 	msg := Message{Role: "assistant", Content: text.String()}
 	for _, idx := range slices.Sorted(maps.Keys(d.calls)) {
 		msg.Calls = append(msg.Calls, d.calls[idx])
+	}
+	if len(msg.Calls) == 0 {
+		d.usage.OutputRate = text.rate(d.usage.Output, d.reasoning)
 	}
 	return Response{Message: msg, Usage: d.usage}, nil
 }

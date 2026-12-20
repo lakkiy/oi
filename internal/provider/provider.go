@@ -36,9 +36,10 @@ type Call struct {
 }
 
 type Usage struct {
-	Input  int `json:"input"`
-	Cached int `json:"cached"`
-	Output int `json:"output"`
+	Input      int     `json:"input"`
+	Cached     int     `json:"cached"`
+	Output     int     `json:"output"`
+	OutputRate float64 `json:"-"` // Tokens per second for this reply only.
 }
 
 type Request struct {

@@ -191,6 +191,9 @@ func (m *model) switchModel(command, arg string) error {
 			return err
 		}
 	}
+	if m.cfg.Model != name {
+		m.cfg.Usage.OutputRate = 0
+	}
 	m.cfg.Model, m.cfg.Hint = name, ""
 	m.note("Model", modelLabel(name))
 	return nil
