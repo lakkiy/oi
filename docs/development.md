@@ -25,6 +25,6 @@ coverage and `make size` for the stripped executable size. Run
 `make build-all` to cross-compile the supported macOS, Linux and Windows
 targets into dist. Cross-compilation alone does not test runtime behavior.
 
-Follow the [commit-message skill](../.agents/skills/commit-message/SKILL.md)
+Follow the [commit skill](../.agents/skills/commit/SKILL.md)
 for the [GNU Emacs commit format](https://github.com/emacs-mirror/emacs/blob/master/CONTRIBUTE).
-Use `/commit-message` in this project to draft a message for review.
+Use `/commit` in this project to draft a message for review.

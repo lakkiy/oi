@@ -101,7 +101,7 @@ func TestLoginEditor(t *testing.T) {
 
 func TestCommandsAndGoal(t *testing.T) {
 	dir := t.TempDir()
-	sk := filepath.Join(dir, ".agents", "skills", "commit-message")
+	sk := filepath.Join(dir, ".agents", "skills", "commit")
 	if err := os.MkdirAll(sk, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestCommandsAndGoal(t *testing.T) {
 		}
 	}
 	m.input.SetValue("/comm")
-	if !strings.Contains(m.View().Content, "/commit-message") {
+	if !strings.Contains(m.View().Content, "/commit") {
 		t.Fatal(m.menu())
 	}
 	for _, item := range m.editor.matches("/") {
@@ -160,8 +160,8 @@ func TestCommandsAndGoal(t *testing.T) {
 	if goal.Text != "" {
 		t.Fatal(goal)
 	}
-	send("/commit-message staged")
-	if sent != "/commit-message staged" {
+	send("/commit staged")
+	if sent != "/commit staged" {
 		t.Fatal(sent)
 	}
 }

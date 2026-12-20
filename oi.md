@@ -18,7 +18,7 @@ before changing behavior.
 - Format with `make fmt` (goimports). Run `make check` and `make race`.
   Use `make bench`, `make size` and `make vuln` when relevant.
 - Commit each verified logical change separately. Follow the
-  [commit-message skill](.agents/skills/commit-message/SKILL.md) for the
+  [commit skill](.agents/skills/commit/SKILL.md) for the
   project's GNU Emacs commit format.
 - Keep local credentials, transcripts and build artifacts out of Git.
   Leave unrelated edits alone. Do not push or tag unless asked.

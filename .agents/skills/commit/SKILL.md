@@ -1,5 +1,5 @@
 ---
-name: commit-message
+name: commit
 description: Draft or review GNU Emacs style commit messages for oi from a diff or a described change.
 ---
 

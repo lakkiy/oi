@@ -26,5 +26,5 @@ read on invocation and included with the request as user instructions.
 The file size limit is 128 KiB. Inspect project skills before using them.
 They can influence tool calls and are sent to your selected provider.
 
-In this repository, [`/commit-message`](../.agents/skills/commit-message/SKILL.md)
+In this repository, [`/commit`](../.agents/skills/commit/SKILL.md)
 drafts a GNU Emacs style message from the relevant diff.
