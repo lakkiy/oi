@@ -41,7 +41,8 @@ type Usage struct {
 type Request struct {
 	Model, Effort, Instructions, SessionID string
 	Messages                               []Message
-	Bash                                   bool
+	Bash, Summary                          bool
+	Report                                 func(kind, text string)
 }
 
 type Response struct {
@@ -74,7 +75,7 @@ func bashTool() map[string]any {
 	}
 }
 
-// Generate calls the provider once. delta receives incremental text only. Tool
+// Generate requests a model turn. delta receives incremental text only. Tool
 // calls are returned to the caller only after a successful, complete response.
 func Generate(ctx context.Context, cfg Config, req Request, delta func(string)) (Response, error) {
 	var path string
@@ -84,7 +85,11 @@ func Generate(ctx context.Context, cfg Config, req Request, delta func(string)) 
 	case "openai-responses":
 		path = "/responses"
 		payload = responsesPayload(req)
-		decoder = &responsesDecoder{}
+		d := &responsesDecoder{}
+		if req.Summary {
+			d.report = req.Report
+		}
+		decoder = d
 	case "openai-chat":
 		path = "/chat/completions"
 		payload = chatPayload(req)
@@ -101,31 +106,11 @@ func Generate(ctx context.Context, cfg Config, req Request, delta func(string)) 
 	if err != nil {
 		return Response{}, errors.New("provider: cannot encode request")
 	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, u.JoinPath(path).String(), bytes.NewReader(body))
+	resp, err := post(ctx, u.JoinPath(path).String(), cfg.APIKey, body, req.Report)
 	if err != nil {
-		return Response{}, errors.New("provider: invalid request")
-	}
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Accept", "text/event-stream, application/json")
-	if key := strings.TrimSpace(cfg.APIKey); key != "" {
-		r.Header.Set("Authorization", "Bearer "+key)
-	}
-
-	// Proxy errors and HTTP error bodies can contain request headers or URLs.
-	resp, err := client.Do(r)
-	if err != nil {
-		if ctx.Err() != nil {
-			return Response{}, ctx.Err()
-		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			return Response{}, errors.New("provider: request timed out")
-		}
-		return Response{}, errors.New("provider: request failed, check base_url and connectivity")
+		return Response{}, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return Response{}, fmt.Errorf("provider: HTTP %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
-	}
 
 	text := &output{delta: delta}
 	result, err := readResponse(resp.Body, decoder, text)
@@ -147,4 +132,58 @@ func Generate(ctx context.Context, cfg Config, req Request, delta func(string)) 
 		seen[c.ID] = true
 	}
 	return result, nil
+}
+
+// Retry only status codes received before the stream opens. A failed stream
+// can already have shown text or described a tool invocation.
+func post(ctx context.Context, endpoint, key string, body []byte, report func(string, string)) (*http.Response, error) {
+	const retries = 2
+	key = strings.TrimSpace(key)
+	for attempt := 0; ; attempt++ {
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		if err != nil {
+			return nil, errors.New("provider: invalid request")
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "text/event-stream, application/json")
+		// Proxy compression can collect small deltas until the gzip block fills.
+		r.Header.Set("Accept-Encoding", "identity")
+		if key != "" {
+			r.Header.Set("Authorization", "Bearer "+key)
+		}
+		// Transport errors and HTTP bodies can contain credentials or URLs.
+		resp, err := client.Do(r)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if errors.Is(err, context.DeadlineExceeded) {
+				return nil, errors.New("provider: request timed out")
+			}
+			return nil, errors.New("provider: request failed, check base_url and connectivity")
+		}
+		code := resp.StatusCode
+		if code == http.StatusOK {
+			return resp, nil
+		}
+		resp.Body.Close()
+		switch code {
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			if attempt == retries {
+				return nil, fmt.Errorf("provider: HTTP %d %s after %d attempts. Check the gateway and upstream model availability",
+					code, http.StatusText(code), attempt+1)
+			}
+		default:
+			return nil, fmt.Errorf("provider: HTTP %d %s", code, http.StatusText(code))
+		}
+		delay := (500 * time.Millisecond) << attempt
+		if report != nil {
+			report("retry", fmt.Sprintf("HTTP %d · retry %d/%d in %s", code, attempt+1, retries, delay))
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
 }

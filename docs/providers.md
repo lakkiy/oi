@@ -45,3 +45,22 @@ For a 3xx error, configure the final base URL. For a 4xx error, check the
 credential, endpoint type, model and optional effort.
 
 See [prompt caching](cache.md) for how conversation history affects billing.
+
+## Streaming and gateway errors
+
+oi requests an uncompressed stream so a gzip buffer cannot hold small
+updates until the end of a reply. The first text delta is delivered as
+soon as the service flushes its SSE event. A gateway that buffers upstream
+traffic or returns a single JSON object still delivers the text all at once.
+
+The Responses interface can request public reasoning summaries by sending
+`reasoning.summary = "auto"`. When enabled, oi forwards only explicit
+summary text from the service, independently of the answer. Some models
+do not provide summaries. A summary is never sent back as a user message.
+
+A gateway returning HTTP 502, 503 or 504 before the response starts gets
+two more attempts after 500 ms and 1 s. Cancellation also interrupts this
+wait. oi only repeats the HTTP request. It never replays a command for a
+retry and never automatically retries after a stream has begun. If the
+gateway continues to report an error, check its upstream model availability
+and configuration. Gateway error bodies are kept out of the display.

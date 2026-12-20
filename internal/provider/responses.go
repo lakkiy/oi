@@ -32,8 +32,15 @@ func responsesPayload(req Request) map[string]any {
 	if req.SessionID != "" {
 		body["prompt_cache_key"] = req.SessionID
 	}
-	if req.Effort != "" {
-		body["reasoning"] = map[string]string{"effort": req.Effort}
+	if req.Effort != "" || req.Summary {
+		opts := map[string]string{}
+		if req.Effort != "" {
+			opts["effort"] = req.Effort
+		}
+		if req.Summary {
+			opts["summary"] = "auto"
+		}
+		body["reasoning"] = opts
 	}
 	if req.Bash {
 		tool := bashTool()
@@ -45,7 +52,10 @@ func responsesPayload(req Request) map[string]any {
 	return body
 }
 
+type summaryPart struct{ Type, Text string }
+
 type outputItem struct {
+	Summary               []summaryPart
 	Type, Name, Arguments string
 	CallID                string `json:"call_id"`
 	Content               []struct{ Type, Text, Refusal string }
@@ -67,14 +77,48 @@ type responseBody struct {
 type responsesDecoder struct {
 	completed *responseBody
 	items     map[int]outputItem
+	report    func(string, string)
+	summaries map[[2]int]bool
+}
+
+// Public summary_text may arrive as deltas, a completed part, or only in
+// response.completed. Ignore private reasoning and avoid displaying repeats.
+func (d *responsesDecoder) summary(item, part int, text string, delta bool) {
+	if text == "" || d.report == nil {
+		return
+	}
+	if d.summaries == nil {
+		d.summaries = make(map[[2]int]bool)
+	}
+	key := [2]int{item, part}
+	if d.summaries[key] && !delta {
+		return
+	}
+	if !d.summaries[key] && len(d.summaries) > 0 {
+		text = "\n" + text
+	}
+	d.summaries[key] = true
+	d.report("summary", text)
+}
+
+func (d *responsesDecoder) summaryItem(index int, item outputItem) {
+	if item.Type == "reasoning" {
+		for i, part := range item.Summary {
+			if part.Type == "summary_text" {
+				d.summary(index, i, part.Text, false)
+			}
+		}
+	}
 }
 
 func (d *responsesDecoder) decode(data []byte, text *output) (bool, error) {
 	var event struct {
-		Type, Delta, Arguments string
-		Index                  int `json:"output_index"`
-		Item                   outputItem
-		Response               *responseBody
+		Type, Delta, Arguments, Text string
+		Part                         summaryPart
+		SummaryIndex                 int `json:"summary_index"`
+		Index                        int `json:"output_index"`
+		Item                         outputItem
+		Response                     *responseBody
 		responseBody
 	}
 	if json.Unmarshal(data, &event) != nil {
@@ -93,7 +137,18 @@ func (d *responsesDecoder) decode(data []byte, text *output) (bool, error) {
 		return false, errInterrupted
 	case "response.output_text.delta", "response.refusal.delta":
 		text.appendText(event.Delta)
+	case "response.reasoning_summary_text.delta":
+		d.summary(event.Index, event.SummaryIndex, event.Delta, true)
+	case "response.reasoning_summary_text.done":
+		d.summary(event.Index, event.SummaryIndex, event.Text, false)
+	case "response.reasoning_summary_part.done":
+		if event.Part.Type == "summary_text" {
+			d.summary(event.Index, event.SummaryIndex, event.Part.Text, false)
+		}
 	case "response.output_item.added", "response.output_item.done":
+		if event.Type == "response.output_item.done" {
+			d.summaryItem(event.Index, event.Item)
+		}
 		d.items[event.Index] = event.Item
 	case "response.function_call_arguments.delta", "response.function_call_arguments.done":
 		item := d.items[event.Index]
@@ -123,6 +178,9 @@ func (d *responsesDecoder) result(text *output) (Response, error) {
 		return Response{}, errInterrupted
 	}
 	items := body.Output
+	for i, item := range items {
+		d.summaryItem(i, item)
+	}
 	// Some gateways omit the output array in the final event.
 	if len(items) == 0 {
 		for _, i := range slices.Sorted(maps.Keys(d.items)) {
