@@ -26,6 +26,9 @@ func TestParse(t *testing.T) {
 		}},
 		{"--new --print hi", options{mode: "new", print: true, prompt: "hi"}},
 		{"--here review", options{mode: "here", print: true, prompt: "review"}},
+		{"login", options{action: "login"}},
+		{"login custom", options{action: "login", prompt: "custom"}},
+		{"models", options{action: "models"}},
 		{"telegram --no-bash", options{action: "telegram", noBash: true}},
 	} {
 		got, err := parse(strings.Fields(tc.args))

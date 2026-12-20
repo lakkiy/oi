@@ -20,7 +20,7 @@ func TestEditorSlashCompletion(t *testing.T) {
 		t.Fatal(menu())
 	}
 	m.edit(ctrl('p'))
-	if !strings.Contains(menu(), "› /exit") {
+	if !strings.Contains(menu(), "› /quit") {
 		t.Fatal(menu())
 	}
 	m.edit(ctrl('n'))

@@ -54,7 +54,7 @@ func TestPaintBeforeCompletion(t *testing.T) {
 		_, cmd = m.Update(cmd())
 	}
 	v = ansi.Strip(m.View().Content)
-	if !strings.HasPrefix(v, " question") || strings.Contains(v, "You") || strings.Contains(v, "Thinking") || strings.Count(v, "first part, second part") != 1 {
+	if !strings.HasPrefix(strings.TrimSpace(v), "question") || strings.Contains(v, "You") || strings.Contains(v, "Thinking") || strings.Count(v, "first part, second part") != 1 {
 		t.Fatal(v)
 	}
 	footer := v[strings.LastIndexByte(v, '\n')+1:]

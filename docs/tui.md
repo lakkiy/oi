@@ -35,19 +35,43 @@ The status line below the draft always occupies one row. For example,
 Type `/` to see available commands. Continue typing to filter the list.
 Use `C-n` and `C-p` to select a command, `Tab` to complete it or `Enter`
 to run it. `C-g` dismisses suggestions without erasing the draft.
-Completing `/mo` adds a space so you can enter a model name.
+In a picker, type to filter, use `C-n` and `C-p` to move, press Enter
+to select or `C-g` to cancel. Project [skills](skills.md) appear alongside
+the built-in commands. Use the mouse wheel or a trackpad to scroll in
+terminals that forward wheel events. Hold Shift for native selection in
+terminals that support it.
 
 | Command | Action |
 | --- | --- |
 | `/help` | Show commands and key bindings |
 | `/usage` | Show exact token counts and latest context size |
-| `/model` | Show the current model |
+| `/login` | Connect OpenRouter, DeepSeek, Custom or a saved provider |
+| `/model` | Search and switch [available models](providers.md) |
+| `/thinking` | Pick the reasoning effort, or use `/thinking high` directly |
+| `/goal` | Inspect the goal, or start one with `/goal <objective>` |
+| `/compact [focus]` | [Summarize](context.md) earlier context without deleting history |
+| `/name <title>` | Set the display name in `oi -r` and `oi sessions` |
+| `/tree` | [Explore the session tree](sessions.md) or branch from a past message |
+| `/fork` | Create an independent copy before a selected prompt |
 | `/model proxy/team/model:high` | Switch [connection, model and effort](providers.md) |
 | `/diff` | Inspect tracked changes against Git HEAD |
 | `/retry` | Retry the last failed model step |
 | `/new` | Start a fresh conversation |
 | `/clear` | Clear the display and keep saved history and model context |
-| `/quit` or `/exit` | Exit while idle |
+| `/quit` | Exit while idle. The unlisted alias `/exit` also works. |
+
+A goal starts a foreground turn immediately. While active, it remains
+pinned across turns, compaction and session resumes. Use `/goal pause`
+to unpin it, `/goal resume` to continue, `/goal done` to mark completion
+or `/goal clear` to remove it. Interrupt a running turn with `C-g` first.
+The normal step limit applies. Goals never schedule background runs.
+
+`/thinking default` leaves effort to the provider. `/thinking none`
+explicitly requests no reasoning. This control is independent of the
+provider's ability to return a public summary. Switching within a
+connection retains the current effort unless a suffix overrides it.
+Switching connections starts with the new provider's default unless
+you specify an effort.
 
 The diff includes both staged and unstaged edits to tracked files, up
 to 96 KiB. A new file appears once it is staged. The local command does

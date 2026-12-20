@@ -13,11 +13,25 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/lakkiy/oi/internal/agent"
+	"github.com/lakkiy/oi/internal/config"
 	"github.com/lakkiy/oi/internal/provider"
+	"github.com/lakkiy/oi/internal/session"
+	"github.com/lakkiy/oi/internal/skill"
 	"github.com/lakkiy/oi/internal/worktree"
 )
 
 type Config struct {
+	Title                             string
+	Skills                            []skill.Skill
+	Rename                            func(string) (string, error)
+	Tree                              func(bool) ([]session.Point, error)
+	Split                             func(session.Point, bool) (Destination, error)
+	Settings                          *config.Config
+	Initial                           string
+	Models                            []string
+	Goal                              session.Goal
+	SaveGoal                          func(session.Goal) (string, error)
+	Compact                           func(context.Context, string, func(agent.Event)) error
 	Workspace, Model, SessionID, Hint string
 	History                           []provider.Message
 	Usage                             provider.Usage
@@ -40,6 +54,12 @@ func Run(ctx context.Context, cfg Config) error {
 }
 
 type model struct {
+	choices             *choices
+	login               *loginForm
+	catalog             []string
+	catalogGeneration   int
+	catalogHint         string
+	compacting          bool
 	cfg                 Config
 	ctx                 context.Context
 	workers             sync.WaitGroup
@@ -61,6 +81,19 @@ type model struct {
 func newModel(ctx context.Context, cfg Config) *model {
 	m := &model{ctx: ctx, cfg: cfg, input: textarea.New(), log: viewport.New()}
 	configureEditor(&m.input)
+	for _, sk := range cfg.Skills {
+		name := "/" + sk.Name
+		reserved := name == "/exit"
+		for _, cmd := range commands {
+			if cmd.name == name {
+				reserved = true
+				break
+			}
+		}
+		if !reserved {
+			m.editor.extra = append(m.editor.extra, slashCommand{name, inline(sk.Description)})
+		}
+	}
 	m.input.ShowLineNumbers = false
 	m.input.CharLimit = 0
 	m.input.MaxWidth = 0
@@ -103,7 +136,16 @@ func (m *model) loadBranch() tea.Cmd {
 	return func() tea.Msg { return branchMsg(worktree.Branch(ctx, dir)) }
 }
 
-func (m *model) Init() tea.Cmd { return tea.Batch(m.input.Focus(), m.loadBranch()) }
+func (m *model) Init() tea.Cmd {
+	focus := m.input.Focus()
+	catalog := m.refreshCatalog()
+	var initial tea.Cmd
+	if m.cfg.Initial != "" {
+		m.input.SetValue(m.cfg.Initial)
+		initial = m.submit()
+	}
+	return tea.Batch(focus, m.loadBranch(), catalog, initial)
+}
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
@@ -111,6 +153,26 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
 		return m, nil
+	case catalogMsg:
+		if msg.generation != m.catalogGeneration {
+			return m, nil
+		}
+		m.catalog = msg.items
+		m.catalogHint = ""
+		if msg.err != nil {
+			m.catalogHint = "Some catalogs unavailable · type provider/model to select manually"
+		}
+		if m.choices != nil && m.choices.command == "/model" {
+			m.choices.add(msg.items)
+			m.choices.hint = m.catalogHint
+		}
+	case tea.MouseWheelMsg:
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.log.ScrollUp(3)
+		case tea.MouseWheelDown:
+			m.log.ScrollDown(3)
+		}
 	case branchMsg:
 		m.branch = inline(string(msg))
 	case diffMsg:
@@ -129,9 +191,19 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case batch:
 		return m, m.receive(msg)
 	case tea.KeyPressMsg:
-		cmd = m.edit(msg)
+		if m.login != nil {
+			cmd = m.loginUpdate(msg)
+		} else {
+			cmd = m.edit(msg)
+		}
 	case tea.PasteMsg:
-		m.editor = editor{killed: m.editor.killed}
+		if m.login != nil {
+			return m, m.loginUpdate(msg)
+		}
+		m.editor = editor{killed: m.editor.killed, extra: m.editor.extra}
+		if m.choices != nil {
+			m.choices.index = 0
+		}
 		m.input, cmd = m.input.Update(tea.PasteMsg{Content: plain(msg.Content)})
 	default:
 		m.input, cmd = m.input.Update(msg)
@@ -173,6 +245,8 @@ func (m *model) receive(msg batch) tea.Cmd {
 			m.cfg.Usage.Cached += ev.Usage.Cached
 			m.cfg.Usage.Output += ev.Usage.Output
 			m.cfg.ContextInput = ev.Usage.Input
+		case "compacted":
+			m.note("Compact", ev.Text)
 		case "interrupted":
 			m.retryable, m.checkpoint = true, ev.Checkpoint
 		}
@@ -186,6 +260,16 @@ func (m *model) receive(msg batch) tea.Cmd {
 	m.finishReply()
 	m.cancel()
 	m.cancel = nil
+	if m.compacting {
+		m.compacting = false
+		if errors.Is(msg.err, context.Canceled) {
+			m.note("Stopped", "Compaction cancelled.")
+		} else if msg.err != nil {
+			m.note("Error", msg.err.Error())
+		}
+		m.refresh(follow)
+		return nil
+	}
 	if errors.Is(msg.err, context.Canceled) {
 		m.note("Stopped", "Request cancelled.")
 		m.retryable = false
@@ -224,18 +308,44 @@ func (m *model) submit() tea.Cmd {
 		m.note("Help", "Enter send · Ctrl+J newline · C-g cancel · C-c stop or quit\n"+
 			"C-a/e line ends · C-b/f character · M-b/f word · C-p/n line or suggestion\n"+
 			"C-k/u/w cut · C-y yank · M-v/C-v scroll · M-</> top/end\n"+
-			"Type / and press Tab to complete · /usage /model /diff /retry /new /clear /quit")
+			"/login /model /thinking /goal /compact /tree /fork\n/name /usage /diff /retry /new /clear /quit")
 	case "/usage":
 		m.note("Session "+m.cfg.SessionID, m.totals()+" · "+m.contextLabel())
-	case "/model":
-		if arg != "" && m.cfg.ChangeModel != nil {
-			if err := m.cfg.ChangeModel(arg); err != nil {
+	case "/tree", "/fork":
+		m.branchMenu(name)
+	case "/name":
+		if arg == "" {
+			m.input.SetValue("/name " + m.cfg.Title)
+			return nil
+		}
+		title := strings.TrimSpace(inline(arg))
+		if m.cfg.Rename != nil {
+			id, err := m.cfg.Rename(title)
+			if err != nil {
 				m.note("Error", err.Error())
 				return nil
 			}
-			m.cfg.Model, m.cfg.Hint = arg, ""
+			m.cfg.SessionID, m.cfg.Title = id, title
+			m.note("Session", title)
 		}
-		m.note("Model", m.cfg.Model+"\n/model provider/model[:effort]")
+	case "/login":
+		return m.beginLogin(arg)
+	case "/model", "/thinking":
+		if arg == "" {
+			return m.openChoices(name)
+		}
+		if err := m.switchModel(name, arg); err != nil {
+			m.note("Error", err.Error())
+		}
+	case "/goal":
+		return m.goal(arg)
+	case "/compact":
+		if m.cfg.Compact == nil || m.cfg.SessionID == "" {
+			m.note("Compact", "Nothing to compact.")
+			return nil
+		}
+		m.compacting = true
+		return m.work("Compacting", func(ctx context.Context, emit func(agent.Event)) error { return m.cfg.Compact(ctx, arg, emit) })
 	case "/clear":
 		m.entries = nil
 		m.diffGeneration++
@@ -245,6 +355,8 @@ func (m *model) submit() tea.Cmd {
 		}
 		m.entries = nil
 		m.diffGeneration++
+		m.cfg.Goal = session.Goal{}
+		m.cfg.Title = ""
 		m.cfg.Usage = provider.Usage{}
 		m.cfg.SessionID, m.cfg.ContextInput = "", 0
 		m.retryable, m.lastPrompt = false, ""
@@ -263,7 +375,14 @@ func (m *model) submit() tea.Cmd {
 		}
 		return m.start(m.lastPrompt, m.checkpoint)
 	default:
-		if strings.HasPrefix(name, "/") && !strings.Contains(name[1:], "/") {
+		known := false
+		for _, cmd := range m.editor.extra {
+			if cmd.name == name {
+				known = true
+				break
+			}
+		}
+		if !known && strings.HasPrefix(name, "/") && !strings.Contains(name[1:], "/") {
 			m.note("Warning", "Unknown command. Type / for a list.")
 			m.input.SetValue(text)
 			return nil
@@ -297,11 +416,21 @@ type batch struct {
 }
 
 func (m *model) start(text string, checkpoint int) tea.Cmd {
+	m.retryable, m.lastPrompt = false, text
+	send, resume := m.cfg.Send, m.cfg.Continue
+	return m.work("Thinking", func(ctx context.Context, emit func(agent.Event)) error {
+		if checkpoint >= 0 {
+			return resume(ctx, checkpoint, emit)
+		}
+		return send(ctx, text, emit)
+	})
+}
+
+func (m *model) work(activity string, task func(context.Context, func(agent.Event)) error) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.cancel = cancel
-	m.started, m.activity = time.Now(), "Thinking"
-	m.usedTool, m.retryable, m.lastPrompt = false, false, text
-	send, resume, done := m.cfg.Send, m.cfg.Continue, m.ctx.Done()
+	m.started, m.activity, m.usedTool = time.Now(), activity, false
+	done := m.ctx.Done()
 	q := make(chan update, 64)
 	m.workers.Go(func() {
 		defer close(q)
@@ -311,12 +440,7 @@ func (m *model) start(text string, checkpoint int) tea.Cmd {
 			case <-ctx.Done():
 			}
 		}
-		var err error
-		if checkpoint >= 0 {
-			err = resume(ctx, checkpoint, emit)
-		} else {
-			err = send(ctx, text, emit)
-		}
+		err := task(ctx, emit)
 		if err != nil {
 			select {
 			case q <- update{err: err}:

@@ -86,7 +86,10 @@ func (e entry) render(width int) []string {
 		for i, line := range rows {
 			rows[i] = band.Render(" " + line + strings.Repeat(" ", max(0, width-1-ansi.StringWidth(line))))
 		}
-		return rows
+		pad := band.Render(strings.Repeat(" ", width))
+		return append(append([]string{pad}, rows...), pad)
+	case "assistant":
+		return append([]string{accent.Render("oi")}, markdown(e.text, width)...)
 	case "comment":
 		rows := wrap(e.text, max(1, width-3))
 		for i, line := range rows {
@@ -99,6 +102,10 @@ func (e entry) render(width int) []string {
 }
 
 func (m *model) note(label, body string) {
+	if label == "oi" {
+		m.entries = append(m.entries, entry{kind: "assistant", text: plain(body)})
+		return
+	}
 	m.entries = append(m.entries, entry{text: card(label, body)})
 }
 
@@ -106,14 +113,12 @@ func card(label, body string) string {
 	body = strings.TrimSpace(plain(body))
 	style := strong
 	switch label {
-	case "oi":
-		style, body = accent, highlight(body, false)
 	case "Error":
 		style, body = failure.Bold(true), coloredLines(failure, body)
 	case "Stopped", "Warning", "Retry", "Setup":
 		style = amber.Bold(true)
 	case "Diff":
-		style, body = hunk.Bold(true), highlight(body, true)
+		style, body = hunk.Bold(true), highlightDiff(body)
 	}
 	return style.Render(inline(label)) + "\n" + body
 }
@@ -127,20 +132,10 @@ func coloredLines(style lipgloss.Style, text string) string {
 	return strings.Join(lines, "\n")
 }
 
-func highlight(text string, patch bool) string {
+func highlightDiff(text string) string {
 	lines := strings.Split(text, "\n")
-	inDiff, fenced := patch, false
 	for i, line := range lines {
 		switch {
-		case !patch && strings.HasPrefix(strings.TrimSpace(line), "```"):
-			tag := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "```"))
-			fenced = !fenced
-			inDiff = fenced && (tag == "diff" || tag == "patch")
-			lines[i] = muted.Render(line)
-		case !inDiff:
-			if !fenced && strings.HasPrefix(line, "#") && strings.Contains(line, " ") {
-				lines[i] = strong.Render(line)
-			}
 		case strings.HasPrefix(line, "diff --git "), strings.HasPrefix(line, "+++ "), strings.HasPrefix(line, "--- "):
 			lines[i] = strong.Render(line)
 		case strings.HasPrefix(line, "@@"):
@@ -171,7 +166,7 @@ func (m *model) result(s string) {
 	}
 	switch {
 	case len(lines) > 0 && strings.HasPrefix(lines[0], "diff --git "):
-		preview := highlight(strings.Join(lines[:min(len(lines), 18)], "\n"), true)
+		preview := highlightDiff(strings.Join(lines[:min(len(lines), 18)], "\n"))
 		if len(lines) > 18 {
 			preview += "\n" + muted.Render("…  /diff for tracked changes")
 		}
@@ -232,7 +227,7 @@ func wrap(text string, width int) []string {
 		wrapped := ansi.Hardwrap(line, width, true)
 		// Our styled lines have a single leading style. Preserve it when the
 		// viewport starts halfway through a paragraph.
-		if strings.HasPrefix(line, "\x1b[") {
+		if strings.HasPrefix(line, "\x1b[") && strings.Count(line, "\x1b[") == 2 {
 			if style, _, ok := strings.Cut(line, "m"); ok {
 				wrapped = strings.ReplaceAll(wrapped, "\n", "\x1b[m\n"+style+"m")
 			}
@@ -261,7 +256,7 @@ func (m *model) refresh(follow bool) {
 		appendRows(summaryEntry(m.summary.String()).render(m.width))
 	}
 	if m.reply.Len() > 0 {
-		appendRows(wrap(card("oi", m.reply.String()), m.width))
+		appendRows(entry{kind: "assistant", text: plain(m.reply.String())}.render(m.width))
 	}
 	m.log.SetContentLines(rows)
 	m.layout(follow)
@@ -322,7 +317,11 @@ func (m *model) footer() string {
 
 func (m *model) menu() []string {
 	// Leave at least one line of history visible above the composer.
-	return m.editor.menu(m.input.Value(), m.width, m.height-m.input.Height()-4)
+	limit := m.height - m.input.Height() - 4
+	if m.choices != nil {
+		return m.choices.menu(m.input.Value(), m.width, limit)
+	}
+	return m.editor.menu(m.input.Value(), m.width, limit)
 }
 
 func (m *model) layout(follow bool) {
@@ -343,6 +342,9 @@ func (m *model) status() string {
 		frames := []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 		spinner := frames[int(elapsed/(150*time.Millisecond))%len(frames)]
 		parts = append(parts, thinking.Render(fmt.Sprintf("%c %s  %ds", spinner, m.activity, int(elapsed.Seconds()))), muted.Render("C-g stop"))
+	}
+	if m.cfg.Goal.Text != "" {
+		parts = append(parts, muted.Render("Goal · "+m.cfg.Goal.Status+"  "+inline(m.cfg.Goal.Text)))
 	}
 	if !m.log.AtBottom() {
 		parts = append(parts, muted.Render("M-> follow"))
@@ -365,8 +367,21 @@ func (m *model) View() tea.View {
 		rows = append(rows, m.status())
 	}
 	rows = append(rows, m.menu()...)
-	rows = append(rows, rule.Render(strings.Repeat("─", m.width)), m.input.View(), m.footer())
+	rows = append(rows, rule.Render(strings.Repeat("─", m.width)))
+	if m.login != nil {
+		field := m.login.field
+		field.SetWidth(m.width - 3)
+		rows = append(rows, field.View(), m.loginPrompt())
+		v := screen(strings.Join(rows, "\n"))
+		v.Cursor = field.Cursor()
+		if v.Cursor != nil {
+			v.Cursor.Y = m.height - 2
+		}
+		return v
+	}
+	rows = append(rows, m.input.View(), m.footer())
 	v := screen(strings.Join(rows, "\n"))
+	v.MouseMode = tea.MouseModeCellMotion
 	v.Cursor = m.input.Cursor()
 	if v.Cursor != nil {
 		v.Cursor.Y += m.height - 1 - m.input.Height()

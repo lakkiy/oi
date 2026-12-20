@@ -1,0 +1,207 @@
+package tui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/lakkiy/oi/internal/agent"
+	"github.com/lakkiy/oi/internal/config"
+	"github.com/lakkiy/oi/internal/session"
+	"github.com/lakkiy/oi/internal/skill"
+)
+
+var enter = tea.KeyPressMsg{Code: tea.KeyEnter}
+
+func TestModelAndEffortMenus(t *testing.T) {
+	var changed string
+	m := newModel(t.Context(), Config{Model: "p/a:high", Models: []string{"p/a", "p/team/b:8b"}, ChangeModel: func(s string) error { changed = s; return nil }})
+	m.Init()
+	m.input.SetValue("/model")
+	m.Update(enter)
+	if !strings.Contains(m.View().Content, "p/team/b:8b") {
+		t.Fatal(m.View().Content)
+	}
+	m.Update(ctrl('n'))
+	m.Update(enter)
+	if changed != "p/team/b:8b:high" {
+		t.Fatal(changed)
+	}
+	m.input.SetValue("/thinking")
+	m.Update(enter)
+	m.Update(ctrl('n'))
+	m.Update(enter)
+	if changed != "p/team/b:8b:xhigh" {
+		t.Fatal(changed)
+	}
+	m.input.SetValue("/thinking incorrect")
+	m.submit()
+	if changed != "p/team/b:8b:xhigh" {
+		t.Fatal(changed)
+	}
+	m.input.SetValue("/thinking default")
+	m.submit()
+	if changed != "p/team/b:8b" {
+		t.Fatal(changed)
+	}
+	m.input.SetValue("/model other/y")
+	m.submit()
+	if changed != "other/y" {
+		t.Fatal(changed)
+	}
+}
+
+func TestLoginEditor(t *testing.T) {
+	settings := &config.Config{Home: t.TempDir()}
+	m := newModel(t.Context(), Config{Settings: settings})
+	m.Init()
+	m.input.SetValue("/login")
+	m.Update(enter)
+	if !strings.Contains(m.View().Content, "openrouter") || !strings.Contains(m.View().Content, "deepseek") {
+		t.Fatal(m.menu())
+	}
+	m.Update(ctrl('n'))
+	m.Update(ctrl('n'))
+	m.Update(enter)
+	for _, input := range []string{"mine", "https://example.invalid/v1", "2", "test-placeholder"} {
+		if m.login == nil {
+			t.Fatal("unexpected login completion")
+		}
+		for _, r := range input {
+			m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+		}
+		if strings.Contains(m.View().Content, "test-placeholder") {
+			t.Fatal("unmasked input")
+		}
+		m.Update(enter)
+	}
+	if m.login != nil || strings.Contains(m.log.GetContent(), "test-placeholder") {
+		t.Fatal("login not saved or displayed secret")
+	}
+	_, conn, err := settings.Resolve("mine/m")
+	if err != nil || conn.Type != "openai-responses" || conn.APIKey != "test-placeholder" {
+		t.Fatal("wrong login")
+	}
+	m.Update(ctrl('g'))
+	m.input.SetValue("/login mine")
+	m.submit()
+	m.Update(tea.PasteMsg{Content: "another-placeholder"})
+	if m.login.field.Value() != "another-placeholder" || strings.Contains(m.View().Content, "another-placeholder") {
+		t.Fatal("secret paste")
+	}
+	m.Update(ctrl('g'))
+	if m.login != nil || m.input.Value() != "" {
+		t.Fatal("did not cancel cleanly")
+	}
+}
+
+func TestCommandsAndGoal(t *testing.T) {
+	dir := t.TempDir()
+	sk := filepath.Join(dir, ".agents", "skills", "commit-message")
+	if err := os.MkdirAll(sk, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sk, "SKILL.md"), []byte("Draft a commit message"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var sent string
+	var goal session.Goal
+	m := newModel(t.Context(), Config{Skills: skill.Discover(t.TempDir(), dir),
+		Rename:   func(name string) (string, error) { return "sid", nil },
+		SaveGoal: func(g session.Goal) (string, error) { goal = g; return "sid", nil },
+		Compact: func(ctx context.Context, focus string, emit func(agent.Event)) error {
+			emit(agent.Event{Kind: "compacted", Text: "smaller " + focus})
+			return nil
+		},
+		Send: func(ctx context.Context, text string, emit func(agent.Event)) error { sent = text; return nil },
+	})
+	m.Init()
+	send := func(s string) {
+		m.input.SetValue(s)
+		_, cmd := m.Update(enter)
+		for cmd != nil {
+			_, cmd = m.Update(cmd())
+		}
+	}
+	m.input.SetValue("/comm")
+	if !strings.Contains(m.View().Content, "/commit-message") {
+		t.Fatal(m.menu())
+	}
+	for _, item := range m.editor.matches("/") {
+		if item.name == "/exit" {
+			t.Fatal("duplicate exit")
+		}
+	}
+	send("/name session name")
+	if m.cfg.Title != "session name" || m.cfg.SessionID != "sid" {
+		t.Fatal(m.cfg.Title)
+	}
+	send("/goal write tests")
+	if goal.Status != "active" || sent != "write tests" {
+		t.Fatal(goal, sent)
+	}
+	send("/goal pause")
+	if goal.Status != "paused" {
+		t.Fatal(goal)
+	}
+	send("/goal resume")
+	if goal.Status != "active" || !strings.HasPrefix(sent, "Resume") {
+		t.Fatal(goal, sent)
+	}
+	send("/compact decisions")
+	if !strings.Contains(m.log.GetContent(), "smaller decisions") || m.compacting {
+		t.Fatal(m.log.GetContent())
+	}
+	send("/goal clear")
+	if goal.Text != "" {
+		t.Fatal(goal)
+	}
+	send("/commit-message staged")
+	if sent != "/commit-message staged" {
+		t.Fatal(sent)
+	}
+}
+
+func TestMarkdownTableAndWheel(t *testing.T) {
+	table := "## 结果\n| **项目** | Value |\n|:---|---:|\n| 你好 | 3 |\n| `a|b` | 25 |\n| emoji 🙂 | 100 |"
+	for _, w := range []int{10, 15, 45} {
+		lines := markdown(table, w)
+		col := -1
+		for _, line := range lines {
+			text := ansi.Strip(line)
+			if ansi.StringWidth(line) > w || strings.Contains(text, "**") {
+				t.Fatal(w, text)
+			}
+			if prefix, _, found := strings.Cut(text, "│"); found {
+				x := ansi.StringWidth(prefix)
+				if col < 0 {
+					col = x
+				}
+				if x != col {
+					t.Fatal("misaligned column", w, lines)
+				}
+			}
+		}
+		if col < 0 {
+			t.Fatal(lines)
+		}
+	}
+	m := newModel(t.Context(), Config{})
+	m.note("oi", strings.Repeat(table+"\n\n", 15))
+	m.refresh(true)
+	if m.View().MouseMode != tea.MouseModeCellMotion {
+		t.Fatal("wheel not enabled")
+	}
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	if m.log.AtBottom() {
+		t.Fatal("wheel did not scroll")
+	}
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	if !m.log.AtBottom() {
+		t.Fatal("did not scroll back")
+	}
+}

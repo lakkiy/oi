@@ -14,6 +14,8 @@ const help = `oi — An AI agent for myself, written in Go.
   oi [options] question...            Ask in this terminal's conversation
   oi -p "question"                    Print the final reply and exit
   git diff | oi "review this"         Include standard input
+  oi login [provider]                 Connect a provider in the TUI
+  oi models                           Discover available models
   oi sessions                         List conversations in this workspace
   oi telegram                         Start the private Telegram bot
 
@@ -46,7 +48,13 @@ func parse(args []string) (options, error) {
 			o.action = "version"
 		case "-h", "--help", "help":
 			o.action = "help"
-		case "sessions", "telegram":
+		case "login":
+			o.action = "login"
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				o.prompt = args[i]
+			}
+		case "models", "sessions", "telegram":
 			o.action = arg
 		case "--no-bash":
 			o.noBash = true

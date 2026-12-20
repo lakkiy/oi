@@ -14,11 +14,14 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"slices"
+
 	"github.com/lakkiy/oi/internal/agent"
 	"github.com/lakkiy/oi/internal/config"
 	"github.com/lakkiy/oi/internal/gateway"
 	"github.com/lakkiy/oi/internal/provider"
 	"github.com/lakkiy/oi/internal/session"
+	"github.com/lakkiy/oi/internal/skill"
 	"github.com/lakkiy/oi/internal/terminal"
 	"github.com/lakkiy/oi/internal/tui"
 	"golang.org/x/term"
@@ -80,6 +83,18 @@ func execute(ctx context.Context, o options, in *os.File, out, stderr io.Writer)
 	cfg, err := config.Load()
 	if err != nil {
 		return err
+	}
+	if o.action == "models" {
+		names, err := cfg.DiscoverAll(ctx)
+		names = append(names, cfg.KnownModels()...)
+		slices.Sort(names)
+		for _, name := range slices.Compact(names) {
+			fmt.Fprintln(out, name)
+		}
+		if err != nil {
+			return errors.New("some model catalogs unavailable")
+		}
+		return nil
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -256,11 +271,73 @@ func execute(ctx context.Context, o options, in *os.File, out, stderr io.Writer)
 		}
 	}
 	a.Interactive = true
-	return tui.Run(ctx, tui.Config{Workspace: ws, SessionID: s.ID, Model: cfg.Model, History: history, Hint: hint,
-		ContextInput: s.ContextInput, Window: cfg.Window,
+	a.Skills = skill.Discover(cfg.Home, ws)
+	ensure := func() (string, error) {
+		if a.ID != "" {
+			return a.ID, nil
+		}
+		current, err := store.Create(ws, a.Model, "")
+		if err != nil {
+			return "", err
+		}
+		if err = store.Bind(ws, key, current.ID); err != nil {
+			return "", err
+		}
+		a.ID = current.ID
+		return a.ID, nil
+	}
+	goal, err := store.Goal(s.ID)
+	if err != nil {
+		return err
+	}
+	initial := ""
+	if o.action == "login" {
+		initial = "/login " + o.prompt
+	}
+	return tui.Run(ctx, tui.Config{Workspace: ws, SessionID: s.ID, Title: s.Title, Model: cfg.Model, History: history, Hint: hint,
+		Initial: initial, Skills: a.Skills, Settings: &a.Config, Models: cfg.KnownModels(),
+		Goal: goal, Compact: a.Compact, ContextInput: s.ContextInput, Window: func(name string) int { return a.Config.Window(name) },
+		Tree: func(fork bool) ([]session.Point, error) { return store.Tree(ws, a.ID, fork) },
+		Split: func(p session.Point, fork bool) (tui.Destination, error) {
+			var d tui.Destination
+			ss, draft, err := store.Split(ws, key, a.Model, p, fork)
+			if err != nil {
+				return d, err
+			}
+			d.Session, d.Draft = ss, draft
+			d.History, err = store.HistoryFrom(ss.ID, -100)
+			if err != nil {
+				return d, err
+			}
+			d.Goal, err = store.Goal(ss.ID)
+			if err != nil {
+				return d, err
+			}
+			a.ID, a.Model = ss.ID, ss.Model
+			return d, nil
+		},
+		SaveGoal: func(g session.Goal) (string, error) {
+			id, err := ensure()
+			if err != nil {
+				return "", err
+			}
+			return id, store.SetGoal(id, g)
+		},
+		Rename: func(title string) (string, error) {
+			id, err := ensure()
+			if err != nil {
+				return "", err
+			}
+			return id, store.Rename(id, title)
+		},
 		ChangeModel: func(name string) error {
-			if _, _, err := cfg.Resolve(name); err != nil {
+			if _, _, err := a.Config.Resolve(name); err != nil {
 				return err
+			}
+			if a.ID != "" {
+				if err := store.SetModel(a.ID, name); err != nil {
+					return err
+				}
 			}
 			a.Model = name
 			return nil
@@ -274,14 +351,9 @@ func execute(ctx context.Context, o options, in *os.File, out, stderr io.Writer)
 		Send: func(ctx context.Context, text string, emit func(agent.Event)) error {
 			// Opening and closing the TUI without sending must leave the tab binding alone.
 			if a.ID == "" {
-				current, err := store.Create(ws, a.Model, "")
-				if err != nil {
+				if _, err := ensure(); err != nil {
 					return err
 				}
-				if err := store.Bind(ws, key, current.ID); err != nil {
-					return err
-				}
-				a.ID = current.ID
 				emit(agent.Event{Kind: "session", Text: a.ID})
 			}
 			_, err := a.Run(ctx, text, emit)

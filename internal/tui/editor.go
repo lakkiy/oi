@@ -11,6 +11,7 @@ import (
 )
 
 type editor struct {
+	extra     []slashCommand
 	selected  int
 	dismissed string
 	meta      bool
@@ -23,13 +24,19 @@ type slashCommand struct{ name, desc string }
 var commands = []slashCommand{
 	{"/help", "Show keys and commands"},
 	{"/usage", "Show token counts"},
-	{"/model", "Show or change model"},
+	{"/model", "Switch model"},
+	{"/login", "Connect a provider"},
+	{"/thinking", "Set reasoning effort"},
+	{"/goal", "Show or set the session goal"},
+	{"/compact", "Summarize working context"},
 	{"/diff", "Show working tree changes"},
 	{"/retry", "Retry the last request"},
+	{"/tree", "Navigate conversation branches"},
+	{"/fork", "Fork at a previous prompt"},
+	{"/name", "Set session display name"},
 	{"/new", "Start a new session"},
 	{"/clear", "Clear the display"},
 	{"/quit", "Exit oi"},
-	{"/exit", "Exit oi"},
 }
 
 func configureEditor(input *textarea.Model) {
@@ -73,7 +80,7 @@ func (e editor) matches(text string) []slashCommand {
 		return nil
 	}
 	var hits []slashCommand
-	for _, cmd := range commands {
+	for _, cmd := range append(commands[:len(commands):len(commands)], e.extra...) {
 		if strings.HasPrefix(cmd.name, text) {
 			hits = append(hits, cmd)
 		}
@@ -108,6 +115,22 @@ func (m *model) edit(k tea.KeyPressMsg) tea.Cmd {
 	before := m.input.Value()
 	continuing := e.killing
 	e.killing = false
+	if m.choices != nil && !strings.HasPrefix(before, m.choices.command+" ") {
+		m.closeChoices()
+	}
+	if c := m.choices; c != nil {
+		if handled, cmd := m.choose(chord); handled {
+			return cmd
+		}
+		defer func() {
+			value := m.input.Value()
+			if !strings.HasPrefix(value, c.command+" ") {
+				m.closeChoices()
+			} else if value != before {
+				c.index = 0
+			}
+		}()
+	}
 	if hits := e.matches(before); len(hits) > 0 {
 		e.selected = min(e.selected, len(hits)-1)
 		switch chord {
@@ -125,9 +148,15 @@ func (m *model) edit(k tea.KeyPressMsg) tea.Cmd {
 		case "tab", "ctrl+i", "enter", "ctrl+m":
 			cmd := hits[e.selected].name
 			tab := chord == "tab" || chord == "ctrl+i"
-			if cmd == "/model" && (tab || before != cmd) {
+			if (cmd == "/model" || cmd == "/thinking" || cmd == "/login") && m.cancel == nil {
+				e.selected, e.dismissed = 0, ""
+				if cmd == "/login" {
+					return m.beginLogin("")
+				}
+				return m.openChoices(cmd)
+			}
+			if (cmd == "/goal" || cmd == "/name") && tab {
 				cmd += " "
-				tab = true
 			}
 			m.input.SetValue(cmd)
 			e.selected = 0

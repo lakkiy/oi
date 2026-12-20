@@ -45,6 +45,8 @@ usage, warnings and errors go to stderr.
 | `-m`, `--model NAME` | Select `provider/model[:effort]` for the session |
 | `--usage` | Print per-run token counts and any configured price estimate in print mode |
 | `--no-bash` | Disable the [Bash tool](tools.md) for this invocation |
+| `oi login [NAME]` | Open the [login picker](providers.md#login-and-discovery) or edit a connection |
+| `oi models` | List discovered and locally configured models |
 | `oi sessions` | List up to 100 recent workspace sessions with their IDs |
 | `oi telegram` | Run the configured private Telegram bot in the foreground |
 | `-h`, `--help`, `oi help` | Show help |
