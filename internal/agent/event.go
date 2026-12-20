@@ -6,4 +6,5 @@ import "github.com/lakkiy/oi/internal/provider"
 type Event struct {
 	Kind, Text string
 	Usage      provider.Usage
+	Checkpoint int
 }

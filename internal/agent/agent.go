@@ -24,6 +24,7 @@ type Agent struct {
 	Config                    config.Config
 	Store                     *session.Store
 	ID, Model, Workspace, Dir string
+	Interactive               bool
 }
 
 func (a *Agent) instructions() (string, error) {
@@ -61,6 +62,19 @@ func (a *Agent) instructions() (string, error) {
 }
 
 func (a *Agent) Run(ctx context.Context, text string, emit func(Event)) (string, error) {
+	return a.turn(ctx, text, -1, emit)
+}
+
+// ContinueAfterTools resumes a failed model step without appending the
+// previous question again or repeating any saved tool call.
+func (a *Agent) ContinueAfterTools(ctx context.Context, count int, emit func(Event)) (string, error) {
+	if count < 0 {
+		return "", errors.New("invalid tool checkpoint")
+	}
+	return a.turn(ctx, "", count, emit)
+}
+
+func (a *Agent) turn(ctx context.Context, text string, resumeCount int, emit func(Event)) (string, error) {
 	spec, cfg, err := a.Config.Resolve(a.Model)
 	if err != nil {
 		return "", err
@@ -86,17 +100,38 @@ func (a *Agent) Run(ctx context.Context, text string, emit func(Event)) (string,
 	if err != nil {
 		return "", err
 	}
-	pending := []provider.Message{{Role: "user", Content: text}}
-	s.Messages = append(s.Messages, pending...)
+	var pending []provider.Message
+	if resumeCount >= 0 {
+		if s.Count != resumeCount || len(s.Messages) == 0 || s.Messages[len(s.Messages)-1].Role != "tool" {
+			return "", errors.New("conversation changed since the failed request, resume it before sending another message")
+		}
+	} else {
+		pending = []provider.Message{{Role: "user", Content: text}}
+		s.Messages = append(s.Messages, pending...)
+	}
+	showSummary := a.Interactive && spec.Effort != "" && spec.Effort != "none"
+	if enabled := a.Config.Providers[spec.Provider].ReasoningSummary; enabled != nil {
+		showSummary = a.Interactive && *enabled
+	}
 	bash := tool.Bash{Dir: a.Dir, SessionDir: dir, Secrets: a.Config.Secrets()}
 	for step := 0; step < a.Config.MaxSteps; step++ {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
 		req := provider.Request{Model: spec.Model, Effort: spec.Effort, SessionID: a.ID, Instructions: instructions,
-			Messages: s.Messages, Bash: a.Config.Bash}
+			Messages: s.Messages, Bash: a.Config.Bash, Summary: showSummary,
+			Report: func(kind, text string) { emit(Event{Kind: kind, Text: text}) }}
+		emit(Event{Kind: "thinking"})
 		resp, err := provider.Generate(ctx, cfg, req, func(delta string) { emit(Event{Kind: "delta", Text: delta}) })
 		if err != nil {
+			if ctx.Err() == nil {
+				// A gateway failure after a tool must continue from that result.
+				count := -1
+				if len(pending) == 0 {
+					count = s.Count
+				}
+				emit(Event{Kind: "interrupted", Checkpoint: count})
+			}
 			return "", err
 		}
 		emit(Event{Kind: "usage", Usage: resp.Usage})

@@ -36,10 +36,12 @@ tags and reasoning levels.
     "proxy": {
       "type": "openai-responses",
       "base_url": "https://proxy.example.com/v1",
-      "api_key_env": "OI_PROXY_KEY"
+      "api_key_env": "OI_PROXY_KEY",
+      "reasoning_summary": true
     }
   },
   "model": "proxy/your-model:high",
+  "context_windows": { "proxy/your-model": 128000 },
   "max_steps": 50,
   "bash": false,
   "prices": {
@@ -47,6 +49,24 @@ tags and reasoning levels.
   }
 }
 ```
+
+## Context and reasoning in the TUI
+
+The context count shows the input tokens reported for the latest model
+request, including cached tokens. It measures context used on that request.
+The remaining capacity depends on the model, upcoming messages and tool
+results. The input, output and cache counters are session totals.
+
+Add a `context_windows` entry to show a limit alongside the context count.
+Use the exact connection and model name without the effort suffix.
+The sample limit above is illustrative. Without a matching entry, oi
+omits the limit. This setting only changes the display.
+
+On Responses connections, the TUI requests a provider-generated reasoning
+summary when you specify an effort other than `none` (for example, `:high`).
+Omit `reasoning_summary` to keep that default. Set it to `true` on a
+connection to always request a summary in the TUI, or `false` if the gateway
+rejects summary requests. Availability and timing depend on the provider.
 
 ## Tools and limits
 

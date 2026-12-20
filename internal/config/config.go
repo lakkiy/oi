@@ -16,9 +16,10 @@ import (
 )
 
 type Connection struct {
-	Type    string `json:"type"`
-	BaseURL string `json:"base_url"`
-	KeyEnv  string `json:"api_key_env"`
+	Type             string `json:"type"`
+	BaseURL          string `json:"base_url"`
+	KeyEnv           string `json:"api_key_env"`
+	ReasoningSummary *bool  `json:"reasoning_summary,omitempty"`
 }
 
 type Telegram struct {
@@ -34,13 +35,14 @@ type Price struct {
 }
 
 type Config struct {
-	Home      string                `json:"-"`
-	Model     string                `json:"model"`
-	Providers map[string]Connection `json:"providers"`
-	Prices    map[string]Price      `json:"prices,omitempty"`
-	Telegram  Telegram              `json:"telegram"`
-	MaxSteps  int                   `json:"max_steps"`
-	Bash      bool                  `json:"bash"`
+	Home           string                `json:"-"`
+	Model          string                `json:"model"`
+	Providers      map[string]Connection `json:"providers"`
+	Prices         map[string]Price      `json:"prices,omitempty"`
+	Telegram       Telegram              `json:"telegram"`
+	ContextWindows map[string]int        `json:"context_windows,omitempty"`
+	MaxSteps       int                   `json:"max_steps"`
+	Bash           bool                  `json:"bash"`
 }
 
 func Load() (Config, error) {
@@ -118,4 +120,12 @@ func (c Config) Cost(model string, u provider.Usage) (float64, bool) {
 	}
 	rate, ok := c.Prices[spec.Provider+"/"+spec.Model]
 	return (float64(max(0, u.Input-u.Cached))*rate.Input + float64(u.Cached)*rate.Cached + float64(u.Output)*rate.Output) / 1e6, ok
+}
+
+func (c Config) Window(name string) int {
+	spec, err := provider.ParseModel(name)
+	if err != nil {
+		return 0
+	}
+	return c.ContextWindows[spec.Provider+"/"+spec.Model]
 }

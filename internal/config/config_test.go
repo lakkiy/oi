@@ -38,3 +38,43 @@ func TestConfig(t *testing.T) {
 		t.Fatal("unknown field accepted")
 	}
 }
+
+func TestTerminalModelSettings(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OI_HOME", dir)
+	t.Setenv("OI_MODEL", "")
+	settings := `{
+		"providers": {
+			"proxy": {"type": "openai-responses", "reasoning_summary": false},
+			"other": {"type": "openai-responses", "reasoning_summary": true}
+		},
+		"context_windows": {"proxy/team/model": 128000, "proxy/qwen:8b": 32000}
+	}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Providers["openai"].ReasoningSummary != nil {
+		t.Error("missing setting should leave the effort-based default intact")
+	}
+	for name, want := range map[string]bool{"proxy": false, "other": true} {
+		if got := c.Providers[name].ReasoningSummary; got == nil || *got != want {
+			t.Errorf("%s summary override, want %t", name, want)
+		}
+	}
+	for name, want := range map[string]int{
+		"proxy/team/model:high": 128000,
+		"proxy/team/model":      128000,
+		"proxy/qwen:8b":         32000,
+		"other/team/model":      0,
+		"proxy/unknown":         0,
+		"malformed":             0,
+	} {
+		if got := c.Window(name); got != want {
+			t.Errorf("Window(%q) = %d, want %d", name, got, want)
+		}
+	}
+}
