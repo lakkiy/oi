@@ -14,6 +14,7 @@ import (
 	"github.com/lakkiy/oi/internal/config"
 	"github.com/lakkiy/oi/internal/provider"
 	"github.com/lakkiy/oi/internal/session"
+	"github.com/lakkiy/oi/internal/skill"
 	"github.com/lakkiy/oi/internal/tool"
 )
 
@@ -21,6 +22,7 @@ import (
 var prompt string
 
 type Agent struct {
+	Skills                    []skill.Skill
 	Config                    config.Config
 	Store                     *session.Store
 	ID, Model, Workspace, Dir string
@@ -100,6 +102,10 @@ func (a *Agent) turn(ctx context.Context, text string, resumeCount int, emit fun
 	if err != nil {
 		return "", err
 	}
+	goal, err := a.Store.Goal(a.ID)
+	if err != nil {
+		return "", err
+	}
 	var pending []provider.Message
 	if resumeCount >= 0 {
 		if s.Count != resumeCount || len(s.Messages) == 0 || s.Messages[len(s.Messages)-1].Role != "tool" {
@@ -107,7 +113,18 @@ func (a *Agent) turn(ctx context.Context, text string, resumeCount int, emit fun
 		}
 	} else {
 		pending = []provider.Message{{Role: "user", Content: text}}
-		s.Messages = append(s.Messages, pending...)
+		input := pending[0]
+		name, _, _ := strings.Cut(text, " ")
+		for _, sk := range a.Skills {
+			if name == "/"+sk.Name {
+				input.Content, err = sk.Expand(text)
+				if err != nil {
+					return "", err
+				}
+				break
+			}
+		}
+		s.Messages = append(s.Messages, input)
 	}
 	showSummary := a.Interactive && spec.Effort != "" && spec.Effort != "none"
 	if enabled := a.Config.Providers[spec.Provider].ReasoningSummary; enabled != nil {
@@ -118,8 +135,14 @@ func (a *Agent) turn(ctx context.Context, text string, resumeCount int, emit fun
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
+		// The pinned goal stays user input, outside editable history. A
+		// later user request can change direction without editing the prompt.
+		messages := s.Messages
+		if goal.Status == "active" {
+			messages = append([]provider.Message{{Role: "user", Content: "Ongoing session goal (follow later user instructions first): " + goal.Text}}, messages...)
+		}
 		req := provider.Request{Model: spec.Model, Effort: spec.Effort, SessionID: a.ID, Instructions: instructions,
-			Messages: s.Messages, Bash: a.Config.Bash, Summary: showSummary,
+			Messages: messages, Bash: a.Config.Bash, Summary: showSummary,
 			Report: func(kind, text string) { emit(Event{Kind: kind, Text: text}) }}
 		emit(Event{Kind: "thinking"})
 		resp, err := provider.Generate(ctx, cfg, req, func(delta string) { emit(Event{Kind: "delta", Text: delta}) })

@@ -28,3 +28,19 @@ move the transcript aside with the session idle and resume from SQLite.
 
 Keeping the beginning of the context stable can help [cache reuse](cache.md).
 There is no automatic summary threshold.
+
+## Manual compaction
+
+Run `/compact` or give the model a focus, for example
+`/compact retain test failures and outstanding decisions`. The selected
+model summarizes the editable context with tools disabled. A short
+recent exchange is kept verbatim when there is older context. A pending
+tool result remains available for `/retry`. A pinned goal is stored
+separately and is included on the next normal turn.
+
+oi applies a shorter summary by atomically replacing the working snapshot.
+Cancellation, invalid replies and longer summaries leave the prior context
+intact. SQLite retains the original messages, so the screen and `/tree`
+still show them. The summary request contributes to usage. The status line
+shows the latest reported input count until the next turn measures the
+shortened context. Rewriting the prefix can reduce prompt cache reuse.
