@@ -22,6 +22,31 @@ connection prefix. Only the first slash separates them.
 }
 ```
 
+## Login and discovery
+
+Run `oi login` or `/login` in the TUI. OpenRouter and DeepSeek have
+built-in Chat Completions presets. For a gateway choose Custom, enter
+a unique name, specify the base URL and choose Chat Completions or
+Responses. Paste the key into the masked prompt. Select a saved provider
+to replace its key. `oi login NAME` opens that prompt directly. Login
+saves the key locally and opens the model picker. A successful model
+request confirms that the endpoint accepts it.
+
+The TUI fetches `GET /models` at startup and after login. `oi models`
+performs the same discovery from the shell. Configured connections
+with missing key variables are skipped. Each request uses its own
+connection's credentials and sends no conversation or workspace data.
+Responses must have a `data` array with model IDs. The picker also lists
+the configured model, entries from prices and context windows, and any
+`models` array of IDs on a provider. On a gateway without discovery,
+enter `/model connection/model` directly.
+
+Model changes apply to the current conversation. The selection is saved
+immediately for existing sessions, and on session creation for new ones.
+Changing a provider sends subsequent context to the selected endpoint.
+
+## Environment configuration
+
 Replace the example URL with your service's base URL and supply the credential
 through its named environment variable. Omit `api_key_env` for an endpoint
 that needs no credentials. Use HTTPS outside loopback. oi sends the current

@@ -5,6 +5,15 @@ directory to keep settings, [session data](storage.md) and tool logs
 together elsewhere. Use one JSON object with no comments. Unknown fields
 are rejected.
 
+## Saved logins
+
+[Login](providers.md#login-and-discovery) saves each connection and its
+API key in one private file at `$OI_HOME/logins/<name>.json`. A saved
+login takes precedence over the same name in `config.json`. Remove the
+login file while oi is closed to return to environment configuration.
+Use a different name for each gateway. Change the default model for new
+conversations with `model` or `OI_MODEL`.
+
 ## Choose a model
 
 The built-in connection `openai` uses the Responses API at

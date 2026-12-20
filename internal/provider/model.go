@@ -2,7 +2,9 @@ package provider
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 )
 
 type ModelSpec struct {
@@ -11,17 +13,26 @@ type ModelSpec struct {
 	Effort   string
 }
 
+func Efforts() []string { return []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"} }
+
+func (s ModelSpec) String() string {
+	name := s.Provider + "/" + s.Model
+	if s.Effort != "" {
+		name += ":" + s.Effort
+	}
+	return name
+}
+
 // ParseModel splits only the first slash. Gateways often namespace models,
 // and tags like ":8b" and ":free" belong to the model name.
 func ParseModel(value string) (ModelSpec, error) {
 	p, m, ok := strings.Cut(value, "/")
-	if !ok || p == "" || strings.ContainsAny(value, " \t\r\n") || strings.Contains(p, ":") {
+	if !ok || p == "" || strings.IndexFunc(value, unicode.IsControl) >= 0 || strings.IndexFunc(value, unicode.IsSpace) >= 0 || strings.Contains(p, ":") {
 		return ModelSpec{}, fmt.Errorf("expected provider/model[:effort], got %q", value)
 	}
 	var effort string
 	if i := strings.LastIndexByte(m, ':'); i >= 0 {
-		switch m[i+1:] {
-		case "none", "minimal", "low", "medium", "high", "xhigh", "max":
+		if slices.Contains(Efforts(), m[i+1:]) {
 			m, effort = m[:i], m[i+1:]
 		}
 	}

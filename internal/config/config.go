@@ -16,10 +16,12 @@ import (
 )
 
 type Connection struct {
-	Type             string `json:"type"`
-	BaseURL          string `json:"base_url"`
-	KeyEnv           string `json:"api_key_env"`
-	ReasoningSummary *bool  `json:"reasoning_summary,omitempty"`
+	key              string
+	Models           []string `json:"models,omitempty"`
+	Type             string   `json:"type"`
+	BaseURL          string   `json:"base_url"`
+	KeyEnv           string   `json:"api_key_env"`
+	ReasoningSummary *bool    `json:"reasoning_summary,omitempty"`
 }
 
 type Telegram struct {
@@ -76,6 +78,9 @@ func Load() (Config, error) {
 	if v := os.Getenv("OI_MODEL"); v != "" {
 		c.Model = v
 	}
+	if err := c.loadLogins(); err != nil {
+		return Config{}, err
+	}
 	return c, nil
 }
 
@@ -95,8 +100,8 @@ func (c Config) Resolve(name string) (provider.ModelSpec, provider.Config, error
 	if conn.BaseURL == "" || (conn.Type != "openai-responses" && conn.Type != "openai-chat") {
 		return spec, empty, fmt.Errorf("check type and base_url for provider %s", spec.Provider)
 	}
-	cfg := provider.Config{Type: conn.Type, BaseURL: conn.BaseURL}
-	if conn.KeyEnv != "" {
+	cfg := provider.Config{Type: conn.Type, BaseURL: conn.BaseURL, APIKey: conn.key}
+	if cfg.APIKey == "" && conn.KeyEnv != "" {
 		cfg.APIKey = strings.TrimSpace(os.Getenv(conn.KeyEnv))
 		if cfg.APIKey == "" {
 			return spec, empty, fmt.Errorf("set %s for provider %s", conn.KeyEnv, spec.Provider)

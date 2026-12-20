@@ -98,15 +98,15 @@ func Generate(ctx context.Context, cfg Config, req Request, delta func(string)) 
 		return Response{}, errors.New("provider: expected type openai-responses or openai-chat")
 	}
 
-	u, err := url.Parse(cfg.BaseURL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-		return Response{}, errors.New("provider: invalid base_url")
+	target, err := endpoint(cfg.BaseURL, path)
+	if err != nil {
+		return Response{}, err
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return Response{}, errors.New("provider: cannot encode request")
 	}
-	resp, err := post(ctx, u.JoinPath(path).String(), cfg.APIKey, body, req.Report)
+	resp, err := post(ctx, target, cfg.APIKey, body, req.Report)
 	if err != nil {
 		return Response{}, err
 	}
@@ -132,6 +132,14 @@ func Generate(ctx context.Context, cfg Config, req Request, delta func(string)) 
 		seen[c.ID] = true
 	}
 	return result, nil
+}
+
+func endpoint(base, path string) (string, error) {
+	u, err := url.Parse(base)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return "", errors.New("provider: invalid base_url")
+	}
+	return u.JoinPath(path).String(), nil
 }
 
 // Retry only status codes received before the stream opens. A failed stream
