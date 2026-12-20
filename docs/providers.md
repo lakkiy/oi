@@ -58,10 +58,12 @@ Choose a trusted endpoint before resuming a session with a different provider.
 | `openai-responses` | `/responses` | `reasoning.effort` |
 | `openai-chat` | `/chat/completions` | `reasoning_effort` |
 
-The optional final suffix can be `none`, `minimal`, `low`, `medium`, `high`,
+Without an effort suffix, oi requests `high`. The optional final suffix
+can be `none`, `minimal`, `low`, `medium`, `high`,
 `xhigh` or `max`. The service decides which values its model supports.
 Other suffixes remain in the model name, including `local/qwen3:8b` and
-`router/team/model:free`. Omit effort to use the provider default.
+`router/team/model:free`. Use `:default` or `/thinking default` to omit
+the effort field and let the provider choose.
 
 Both transports request streaming and accept a plain JSON reply. A truncated
 stream never hands partial tool calls to the agent. The client refuses HTTP

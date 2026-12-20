@@ -35,7 +35,7 @@ func TestQuietModelChanges(t *testing.T) {
 
 func TestModelAndEffortMenus(t *testing.T) {
 	var changed string
-	m := newModel(t.Context(), Config{Model: "p/a:high", Models: []string{"p/a", "p/team/b:8b"}, ChangeModel: func(s string) error { changed = s; return nil }})
+	m := newModel(t.Context(), Config{Model: "p/a:low", Models: []string{"p/a", "p/team/b:8b"}, ChangeModel: func(s string) error { changed = s; return nil }})
 	m.Init()
 	m.input.SetValue("/model")
 	m.Update(enter)
@@ -61,12 +61,12 @@ func TestModelAndEffortMenus(t *testing.T) {
 	}
 	m.input.SetValue("/thinking default")
 	m.submit()
-	if changed != "p/team/b:8b" {
+	if changed != "p/team/b:8b:default" {
 		t.Fatal(changed)
 	}
 	m.input.SetValue("/model other/y")
 	m.submit()
-	if changed != "other/y" {
+	if changed != "other/y:high" {
 		t.Fatal(changed)
 	}
 }

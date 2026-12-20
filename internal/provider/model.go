@@ -16,11 +16,12 @@ type ModelSpec struct {
 func Efforts() []string { return []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"} }
 
 func (s ModelSpec) String() string {
-	name := s.Provider + "/" + s.Model
-	if s.Effort != "" {
-		name += ":" + s.Effort
+	// Preserve an explicit request for provider defaults across resumes.
+	effort := s.Effort
+	if effort == "" {
+		effort = "default"
 	}
-	return name
+	return s.Provider + "/" + s.Model + ":" + effort
 }
 
 // ParseModel splits only the first slash. Gateways often namespace models,
@@ -30,10 +31,14 @@ func ParseModel(value string) (ModelSpec, error) {
 	if !ok || p == "" || strings.IndexFunc(value, unicode.IsControl) >= 0 || strings.IndexFunc(value, unicode.IsSpace) >= 0 || strings.Contains(p, ":") {
 		return ModelSpec{}, fmt.Errorf("expected provider/model[:effort], got %q", value)
 	}
-	var effort string
+	effort := "high"
 	if i := strings.LastIndexByte(m, ':'); i >= 0 {
-		if slices.Contains(Efforts(), m[i+1:]) {
-			m, effort = m[:i], m[i+1:]
+		suffix := m[i+1:]
+		switch {
+		case suffix == "default":
+			m, effort = m[:i], ""
+		case slices.Contains(Efforts(), suffix):
+			m, effort = m[:i], suffix
 		}
 	}
 	if m == "" || strings.HasPrefix(m, "/") || strings.HasSuffix(m, ":") || strings.HasSuffix(m, "/") {

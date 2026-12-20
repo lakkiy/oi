@@ -164,6 +164,25 @@ func TestExplicitBindingAndOnce(t *testing.T) {
 	}
 }
 
+func TestDefaultEffort(t *testing.T) {
+	run := setup(t)
+	if req := run(nil, "configured"); req.Reasoning.Effort != "high" {
+		t.Fatal(req)
+	}
+	if req := run(nil, "-m", "fake/a:low", "override"); req.Reasoning.Effort != "low" {
+		t.Fatal(req)
+	}
+	if req := run(nil, "-m", "fake/b:free", "switch"); req.Model != "b:free" || req.Reasoning.Effort != "high" {
+		t.Fatal(req)
+	}
+	if req := run(nil, "-m", "fake/b:default", "defer"); req.Model != "b" || req.Reasoning.Effort != "" {
+		t.Fatal(req)
+	}
+	if req := run(nil, "resume"); req.Model != "b" || req.Reasoning.Effort != "" {
+		t.Fatal(req)
+	}
+}
+
 func TestModelEffortAndUsage(t *testing.T) {
 	run := setup(t)
 	a := run(nil, "-m", "fake/team/model:high", "--usage", "--no-bash", "question")

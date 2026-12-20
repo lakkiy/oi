@@ -98,10 +98,9 @@ The normal step limit applies. Goals never schedule background runs.
 
 `/thinking default` leaves effort to the provider. `/thinking none`
 explicitly requests no reasoning. This control is independent of the
-provider's ability to return a public summary. Switching within a
-connection retains the current effort unless a suffix overrides it.
-Switching connections starts with the new provider's default unless
-you specify an effort.
+provider's ability to return a public summary. Selecting a model with `/model`
+sets effort to `high` even within the same connection. Include a suffix
+such as `:low` to override it. Resuming a session keeps its saved effort.
 
 The diff includes both staged and unstaged edits to tracked files, up
 to 96 KiB. A new file appears once it is staged. The local command does

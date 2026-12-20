@@ -174,9 +174,6 @@ func (m *model) switchModel(command, arg string) error {
 		if err != nil {
 			return err
 		}
-		if next.Effort == "" && next.Provider == current.Provider {
-			next.Effort = current.Effort
-		}
 	}
 	name := next.String()
 	if m.cfg.ChangeModel != nil {

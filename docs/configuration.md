@@ -34,6 +34,9 @@ Model selection in CLI and TUI runs follows this order, highest first.
 3. `OI_MODEL`
 4. `model` in the configuration file
 
+When the selected model has no effort suffix, oi requests `high`. Use
+`:default` for providers that do not accept an explicit reasoning effort.
+
 New sessions need a model. To use a gateway, define a named connection in
 `providers`. Set the credential in the named environment variable outside
 the project. See [providers](providers.md) for supported endpoints, model
@@ -76,7 +79,8 @@ For unknown limits, oi displays only the latest input count. This
 setting only affects the display.
 
 On Responses connections, the TUI requests a provider-generated reasoning
-summary when you specify an effort other than `none` (for example, `:high`).
+summary when the effective effort is set and differs from `none`.
+This includes the default `high` effort.
 Omit `reasoning_summary` to keep that default. Set it to `true` on a
 connection to always request a summary in the TUI, or `false` if the gateway
 rejects summary requests. Availability and timing depend on the provider.

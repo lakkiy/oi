@@ -125,9 +125,10 @@ func TestInteractiveSummary(t *testing.T) {
 		want        bool
 	}{
 		{"automatic", "test/local:high", true, nil, true},
-		{"no effort", "test/local", true, nil, false},
+		{"implicit high", "test/local", true, nil, true},
+		{"provider default", "test/local:default", true, nil, false},
 		{"none", "test/local:none", true, nil, false},
-		{"opt in", "test/local", true, &on, true},
+		{"opt in", "test/local:default", true, &on, true},
 		{"opt out", "test/local:high", true, &off, false},
 		{"print", "test/local:high", false, &on, false},
 	} {

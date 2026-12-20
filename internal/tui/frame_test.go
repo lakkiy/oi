@@ -366,9 +366,10 @@ func TestFooterModelAndWindow(t *testing.T) {
 		t.Fatal(got)
 	}
 	for name, want := range map[string]string{
-		"demo/team/model:free": "(demo) team/model:free",
+		"demo/team/model:free": "(demo) team/model:free • high",
 		"demo/qwen:8b:high":    "(demo) qwen:8b • high",
-		"demo/model":           "(demo) model",
+		"demo/model":           "(demo) model • high",
+		"demo/model:default":   "(demo) model",
 	} {
 		if got := modelLabel(name); got != want {
 			t.Errorf("modelLabel(%q) = %q, want %q", name, got, want)
